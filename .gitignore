@@ -150,3 +150,9 @@ $RECYCLE.BIN/
 # 本地研究副本（不上传）
 _research/
 .workbuddy/
+
+# 图像处理中间产物与依赖
+node_modules/
+package.json
+package-lock.json
+assets_logo/

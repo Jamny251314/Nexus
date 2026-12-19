@@ -1,59 +1,42 @@
 import 'package:flutter/material.dart';
-import '../theme/nexus_theme.dart';
-import '../utils/font_utils.dart';
 
-/// Nexus 品牌标识：渐变文字 + 发光圆点，可用于登录页与顶栏。
+/// Nexus 品牌标识 —— 使用官方透明 Logo 图片（徽章 + NEXUS 文字 + 副标题）。
+///
+/// 用于登录页与顶栏。可通过 [compact] 切换为仅徽章版本。
 class NexusLogo extends StatelessWidget {
-  final double fontSize;
-  final FontWeight fontWeight;
-  final double letterSpacing;
-  final bool showDot;
+  /// 标识宽度。完整版包含文字，徽章版为正方形。
+  final double size;
+
+  /// 是否使用紧凑的纯徽章版本（适合顶栏等小尺寸场景）。
+  final bool compact;
+
+  /// 兼容旧调用：旧版 fontSize 参数，映射为 Logo 宽度。
+  final double? fontSize;
 
   const NexusLogo({
     super.key,
-    this.fontSize = 42,
-    this.fontWeight = FontWeight.w700,
-    this.letterSpacing = 1.0,
-    this.showDot = true,
+    this.size = 220,
+    this.compact = false,
+    this.fontSize,
   });
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = FontUtils.sourceCodePro(
-      fontSize: fontSize,
-      fontWeight: fontWeight,
-      color: Colors.white,
-      letterSpacing: letterSpacing,
-    );
+    final double width = fontSize ?? size;
+    final String asset = compact
+        ? 'assets/images/nexus_emblem.png'
+        : 'assets/images/nexus_logo_full.png';
 
-    final text = ShaderMask(
-      shaderCallback: (bounds) => NexusTheme.brandGradientDiagonal.createShader(bounds),
-      child: Text('Nexus', style: textStyle),
-    );
-
-    if (!showDot) return text;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        text,
-        SizedBox(width: fontSize * 0.14),
-        Container(
-          width: fontSize * 0.16,
-          height: fontSize * 0.16,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: NexusTheme.brandGradient,
-            boxShadow: [
-              BoxShadow(
-                color: NexusTheme.accent.withValues(alpha: 0.7),
-                blurRadius: 12,
-                spreadRadius: 2,
-              ),
-            ],
-          ),
-        ),
-      ],
+    return Image.asset(
+      asset,
+      width: width,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (context, error, stackTrace) => const Icon(
+        Icons.hexagon,
+        color: Colors.white,
+        size: 40,
+      ),
     );
   }
 }

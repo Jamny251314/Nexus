@@ -6,6 +6,7 @@ import 'screens/home_screen.dart';
 import 'services/user_data_service.dart';
 import 'services/api_service.dart';
 import 'services/theme_service.dart';
+import 'widgets/nexus_logo.dart';
 import 'services/douban_cache_service.dart';
 import 'services/local_mode_storage_service.dart';
 import 'services/subscription_service.dart';
@@ -187,56 +188,40 @@ class _AppWrapperState extends State<AppWrapper> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return Consumer<ThemeService>(
-        builder: (context, themeService, child) {
-          return Scaffold(
-            body: Container(
-              decoration: BoxDecoration(
-                color: themeService.isDarkMode
-                    ? const Color(0xFF000000) // 深色模式纯黑色
-                    : null,
-                gradient: themeService.isDarkMode
-                    ? null
-                    : const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0xFFe6f3fb),
-                          Color(0xFFeaf3f7),
-                          Color(0xFFf7f7f3),
-                          Color(0xFFe9ecef),
-                          Color(0xFFdbe3ea),
-                          Color(0xFFd3dde6),
-                        ],
-                        stops: [0.0, 0.18, 0.38, 0.60, 0.80, 1.0],
-                      ),
-              ),
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                          themeService.isDarkMode
-                              ? const Color(0xFFffffff)
-                              : const Color(0xFF2c3e50)),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      '正在检查登录状态...',
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: themeService.isDarkMode
-                            ? const Color(0xFFffffff)
-                            : const Color(0xFF2c3e50),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+      // 启动页：影院级深色背景 + Nexus 品牌 Logo
+      return const Scaffold(
+        body: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.25),
+              radius: 1.1,
+              colors: [
+                Color(0xFF15233D),
+                Color(0xFF0A1020),
+                Color(0xFF05080F),
+              ],
+              stops: [0.0, 0.55, 1.0],
             ),
-          );
-        },
+          ),
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                NexusLogo(size: 260),
+                SizedBox(height: 48),
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF22D3EE)),
+                    backgroundColor: Colors.white24,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 

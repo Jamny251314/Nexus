@@ -466,8 +466,8 @@ class _MainLayoutState extends State<MainLayout> {
               onTap: widget.onHomeTap,
               behavior: HitTestBehavior.opaque,
               child: const NexusLogo(
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
+                size: 120,
+                compact: true,
               ),
             ),
           ),

@@ -577,7 +577,7 @@ class _LoginScreenState extends State<LoginScreen> {
         // Nexus 标题 - 可点击
         GestureDetector(
           onTap: _handleLogoTap,
-          child: const NexusLogo(fontSize: 42),
+          child: const NexusLogo(size: 220),
         ),
         const SizedBox(height: 40),
 
@@ -836,7 +836,7 @@ class _LoginScreenState extends State<LoginScreen> {
           // Nexus 标题 - 可点击
           GestureDetector(
             onTap: _handleLogoTap,
-            child: const NexusLogo(fontSize: 42),
+            child: const NexusLogo(size: 220),
           ),
           const SizedBox(height: 40),
 
