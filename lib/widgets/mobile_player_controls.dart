@@ -832,6 +832,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
             margin: const EdgeInsets.symmetric(horizontal: 16),
             child: _MobileVideoProgressBar(
               player: widget.player,
+              onUserSeek: widget.onUserSeek,
               live: widget.live,
               onDragStart: () {
                 setState(() => _controlsVisible = true);
@@ -930,7 +931,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       child: Icon(
-                        Icons.skip_forward,
+                        Icons.fast_forward,
                         color: Colors.white,
                         size: _isFullscreen ? 22 : 20,
                       ),
@@ -1237,6 +1238,7 @@ class _MobileVideoProgressBar extends StatefulWidget {
   final VoidCallback? onDragEnd;
   final VoidCallback? onDragUpdate;
   final Function(Duration)? onPositionUpdate;
+  final void Function(Duration position)? onUserSeek;
   final Duration? dragPosition;
   final bool isSeekingViaSwipe;
   final bool live;
@@ -1247,6 +1249,7 @@ class _MobileVideoProgressBar extends StatefulWidget {
     this.onDragEnd,
     this.onDragUpdate,
     this.onPositionUpdate,
+    this.onUserSeek,
     this.dragPosition,
     this.isSeekingViaSwipe = false,
     this.live = false,

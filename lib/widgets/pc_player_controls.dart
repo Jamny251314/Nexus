@@ -764,6 +764,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                     margin: const EdgeInsets.symmetric(horizontal: 16),
                     child: CustomVideoProgressBar(
                       player: widget.player,
+                      onUserSeek: widget.onUserSeek,
                       onDragStart: _onSeekStart,
                       onDragEnd: _onSeekEnd,
                       onDragUpdate: () {
@@ -852,7 +853,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               child: Tooltip(
                                 message: '片头/片尾跳过设置',
                                 child: Icon(
-                                  Icons.skip_forward,
+                                  Icons.fast_forward,
                                   color: Colors.white,
                                   size: effectiveFullscreen ? 22 : 20,
                                 ),
@@ -1396,6 +1397,7 @@ class CustomVideoProgressBar extends StatefulWidget {
   final VoidCallback? onDragEnd;
   final VoidCallback? onDragUpdate;
   final Function(Duration)? onPositionUpdate;
+  final void Function(Duration position)? onUserSeek;
   final Duration? dragPosition;
   final bool isSeekingViaSwipe;
   final bool live;
@@ -1407,6 +1409,7 @@ class CustomVideoProgressBar extends StatefulWidget {
     this.onDragEnd,
     this.onDragUpdate,
     this.onPositionUpdate,
+    this.onUserSeek,
     this.dragPosition,
     this.isSeekingViaSwipe = false,
     this.live = false,

@@ -26,9 +26,9 @@ jobs:
           - name: android
             os: ubuntu-latest
             build-args: '--android-only'
-          - name: macos_ios
+          - name: macos
             os: macos-latest
-            build-args: '--apple-only --sequential'
+            build-args: '--macos-only --sequential'
           - name: windows-x64
             os: windows-latest
             build-args: ''
