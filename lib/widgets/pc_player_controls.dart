@@ -77,6 +77,12 @@ class PCPlayerControls extends StatefulWidget {
   final bool live;
   final ValueNotifier<double> playbackSpeedListenable;
   final Future<void> Function(double speed) onSetSpeed;
+  /// 音量增强倍率（1.0~3.0）
+  final double volumeBoost;
+  final Future<void> Function(double boost) onSetVolumeBoost;
+  /// 基础音量（0~100）
+  final double baseVolume;
+  final Future<void> Function(double volume) onSetBaseVolume;
 
   const PCPlayerControls({
     super.key,
@@ -104,6 +110,10 @@ class PCPlayerControls extends StatefulWidget {
     this.live = false,
     required this.playbackSpeedListenable,
     required this.onSetSpeed,
+    this.volumeBoost = 1.0,
+    required this.onSetVolumeBoost,
+    this.baseVolume = 100.0,
+    required this.onSetBaseVolume,
   });
 
   @override
@@ -133,6 +143,11 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   double _volumeBeforeMute = 1.0;
   Timer? _volumeMenuHideTimer;
   final FocusNode _focusNode = FocusNode();
+  bool _showBoostMenu = false;
+  final GlobalKey _boostButtonKey = GlobalKey();
+  bool _isHoveringBoostButton = false;
+  bool _isHoveringBoostMenu = false;
+  Timer? _boostMenuHideTimer;
 
   @override
   void initState() {
@@ -206,6 +221,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   void dispose() {
     _hideTimer?.cancel();
     _volumeMenuHideTimer?.cancel();
+    _boostMenuHideTimer?.cancel();
     _playingSubscription?.cancel();
     _positionSubscription?.cancel();
     _focusNode.dispose();
@@ -367,12 +383,20 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   }
 
   void _toggleFullscreen() {
-    // 直接触发全屏切换，不要提前更新本地状态
-    // 状态会在 didUpdateWidget 中同步
-    if (_isFullscreen) {
+    // 实时读取状态，避免本地缓存与真实全屏状态不同步导致无法退出
+    final nativeFullscreen = widget.state.isFullscreen();
+    if (nativeFullscreen || _isFullscreen) {
       widget.state.exitFullscreen();
+      // 退出全屏后通知父页面恢复窗口（标题栏/最大最小化按钮）
+      widget.onExitFullScreen?.call();
+      // 重新申请焦点，保证后续快捷键仍可用
+      _focusNode.requestFocus();
     } else {
       widget.state.enterFullscreen();
+      // 进入全屏后延迟重新申请焦点
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (mounted) _focusNode.requestFocus();
+      });
     }
   }
 
@@ -446,11 +470,21 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     // 只处理按键按下事件
     if (event is KeyDownEvent) {
-      // ESC 键退出全屏
+      // ESC 键退出全屏（真全屏 / 网页全屏都支持，并实时查询状态避免焦点不同步）
       if (event.logicalKey == LogicalKeyboardKey.escape) {
-        if (_isFullscreen) {
-          _toggleFullscreen();
+        final nativeFullscreen = widget.state.isFullscreen();
+        if (nativeFullscreen) {
+          widget.state.exitFullscreen();
+          widget.onExitFullScreen?.call();
           return KeyEventResult.handled;
+        }
+        if (_isWebFullscreen) {
+          _toggleWebFullscreen();
+          return KeyEventResult.handled;
+        }
+        // 直播等场景下若本地状态未同步，仍尝试退出网页全屏
+        if (!widget.live) {
+          return KeyEventResult.ignored;
         }
       }
       // 空格键播放/暂停
@@ -505,9 +539,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
       }
       // 上方向键增加音量 10%
       else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-        final currentVolume = widget.player.state.volume;
-        final newVolume = (currentVolume + 10).clamp(0.0, 100.0);
-        widget.player.setVolume(newVolume);
+        final newVolume = (widget.baseVolume + 10).clamp(0.0, 100.0);
+        widget.onSetBaseVolume(newVolume);
         // 显示控制栏和音量条
         _onUserInteraction();
         _showVolumeMenuTemporarily();
@@ -515,9 +548,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
       }
       // 下方向键减少音量 10%
       else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-        final currentVolume = widget.player.state.volume;
-        final newVolume = (currentVolume - 10).clamp(0.0, 100.0);
-        widget.player.setVolume(newVolume);
+        final newVolume = (widget.baseVolume - 10).clamp(0.0, 100.0);
+        widget.onSetBaseVolume(newVolume);
         // 显示控制栏和音量条
         _onUserInteraction();
         _showVolumeMenuTemporarily();
@@ -892,15 +924,14 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               child: GestureDetector(
                                 onTap: () {
                                   _onUserInteraction();
-                                  final currentVolume =
-                                      widget.player.state.volume;
+                                  final currentVolume = widget.baseVolume;
                                   if (currentVolume > 0) {
                                     // 静音
                                     _volumeBeforeMute = currentVolume;
-                                    widget.player.setVolume(0);
+                                    widget.onSetBaseVolume(0);
                                   } else {
                                     // 恢复音量
-                                    widget.player.setVolume(_volumeBeforeMute);
+                                    widget.onSetBaseVolume(_volumeBeforeMute);
                                   }
                                   setState(() {});
                                 },
@@ -914,9 +945,93 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                         )
                                       : null,
                                   child: Icon(
-                                    _getVolumeIcon(widget.player.state.volume),
+                                    _getVolumeIcon(widget.baseVolume),
                                     color: Colors.white,
                                     size: effectiveFullscreen ? 22 : 20,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          // 音量增强按钮（倍率 > 1 时高亮并显示倍数）
+                          Transform.translate(
+                            offset: const Offset(-8, 0),
+                            child: MouseRegion(
+                              key: _boostButtonKey,
+                              cursor: SystemMouseCursors.click,
+                              onEnter: (_) {
+                                setState(() {
+                                  _isHoveringBoostButton = true;
+                                  _showBoostMenu = true;
+                                  _controlsVisible = true;
+                                });
+                                _boostMenuHideTimer?.cancel();
+                              },
+                              onExit: (_) {
+                                setState(() {
+                                  _isHoveringBoostButton = false;
+                                });
+                                Future.delayed(
+                                    const Duration(milliseconds: 120), () {
+                                  if (mounted &&
+                                      !_isHoveringBoostButton &&
+                                      !_isHoveringBoostMenu) {
+                                    setState(() {
+                                      _showBoostMenu = false;
+                                    });
+                                    _startHideTimer();
+                                  }
+                                });
+                              },
+                              child: GestureDetector(
+                                onTap: () {
+                                  _onUserInteraction();
+                                  setState(() {
+                                    _showBoostMenu = !_showBoostMenu;
+                                  });
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: widget.volumeBoost > 1.0
+                                      ? BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: NexusTheme.primary
+                                              .withValues(alpha: 0.35),
+                                        )
+                                      : null,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.graphic_eq,
+                                        color: widget.volumeBoost > 1.0
+                                            ? NexusTheme.accent
+                                            : Colors.white,
+                                        size: effectiveFullscreen ? 22 : 20,
+                                      ),
+                                      if (widget.volumeBoost > 1.0)
+                                        Positioned(
+                                          right: -4,
+                                          bottom: -2,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 3, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: NexusTheme.primary,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              '${widget.volumeBoost.toStringAsFixed(1)}x',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -1012,6 +1127,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
             if (_showSpeedMenu) _buildSpeedMenu(),
             // 音量调节弹窗
             if (_showVolumeMenu) _buildVolumeMenu(),
+            // 音量增强弹窗
+            if (_showBoostMenu) _buildBoostMenu(),
           ],
         ),
       ),
@@ -1115,8 +1232,95 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     );
   }
 
+  /// 音量增强倍率菜单：1x / 1.5x / 2x / 3x
+  Widget _buildBoostMenu() {
+    final boosts = [1.0, 1.5, 2.0, 3.0];
+    final RenderBox? renderBox =
+        _boostButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    if (renderBox == null) return const SizedBox.shrink();
+
+    final buttonPosition = renderBox.localToGlobal(Offset.zero);
+    final buttonSize = renderBox.size;
+    final effectiveFullscreen = _isWebFullscreen || _isFullscreen;
+    final menuWidth = effectiveFullscreen ? 96.0 : 84.0;
+    final itemHeight = effectiveFullscreen ? 42.0 : 34.0;
+    final headerHeight = 28.0;
+    final menuHeight = headerHeight + boosts.length * itemHeight;
+    final menuLeft =
+        buttonPosition.dx + (buttonSize.width / 2) - (menuWidth / 2);
+    final menuTop = buttonPosition.dy - menuHeight - (_isFullscreen ? 2 : 36);
+
+    return Positioned(
+      left: menuLeft,
+      top: menuTop,
+      child: MouseRegion(
+        onEnter: (_) {
+          setState(() => _isHoveringBoostMenu = true);
+          _boostMenuHideTimer?.cancel();
+        },
+        onExit: (_) {
+          setState(() => _isHoveringBoostMenu = false);
+          Future.delayed(const Duration(milliseconds: 120), () {
+            if (mounted && !_isHoveringBoostButton && !_isHoveringBoostMenu) {
+              setState(() => _showBoostMenu = false);
+              _startHideTimer();
+            }
+          });
+        },
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: menuWidth,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.1),
+                width: 1,
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: headerHeight,
+                    child: Center(
+                      child: Text(
+                        '音量增强',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ),
+                  ...boosts.map((boost) {
+                    final selected = (boost - widget.volumeBoost).abs() < 0.01;
+                    return _SpeedMenuItem(
+                      speed: boost,
+                      isSelected: selected,
+                      isFullscreen: effectiveFullscreen,
+                      label: boost == 1.0 ? '原始' : '${boost.toStringAsFixed(1)}x',
+                      onTap: () {
+                        widget.onSetVolumeBoost(boost);
+                        setState(() => _showBoostMenu = false);
+                        _startHideTimer();
+                      },
+                    );
+                  }).toList(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVolumeMenu() {
-    final currentVolume = widget.player.state.volume;
+    final currentVolume = widget.baseVolume;
 
     // 获取音量按钮的位置
     final RenderBox? renderBox =
@@ -1205,7 +1409,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               final volume =
                                   ((1 - (localY / constraints.maxHeight)) * 100)
                                       .clamp(0.0, 100.0);
-                              widget.player.setVolume(volume);
+                              widget.onSetBaseVolume(volume);
                               setState(() {});
                             },
                             onVerticalDragUpdate: (details) {
@@ -1213,7 +1417,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               final volume =
                                   ((1 - (localY / constraints.maxHeight)) * 100)
                                       .clamp(0.0, 100.0);
-                              widget.player.setVolume(volume);
+                              widget.onSetBaseVolume(volume);
                               setState(() {});
                             },
                             onTapDown: (details) {
@@ -1221,7 +1425,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               final volume =
                                   ((1 - (localY / constraints.maxHeight)) * 100)
                                       .clamp(0.0, 100.0);
-                              widget.player.setVolume(volume);
+                              widget.onSetBaseVolume(volume);
                               setState(() {});
                             },
                             child: Stack(
@@ -1347,12 +1551,14 @@ class _SpeedMenuItem extends StatefulWidget {
   final bool isSelected;
   final bool isFullscreen;
   final VoidCallback onTap;
+  final String? label;
 
   const _SpeedMenuItem({
     required this.speed,
     required this.isSelected,
     required this.isFullscreen,
     required this.onTap,
+    this.label,
   });
 
   @override
@@ -1377,9 +1583,9 @@ class _SpeedMenuItemState extends State<_SpeedMenuItem> {
               : Colors.transparent,
           alignment: Alignment.center,
           child: Text(
-            '${widget.speed}x',
+            widget.label ?? '${widget.speed}x',
             style: TextStyle(
-              color: widget.isSelected ? Colors.red : Colors.white,
+              color: widget.isSelected ? NexusTheme.accent : Colors.white,
               fontSize: widget.isFullscreen ? 14 : 12,
               fontWeight:
                   widget.isSelected ? FontWeight.bold : FontWeight.normal,

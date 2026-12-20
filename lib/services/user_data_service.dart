@@ -14,9 +14,12 @@ class UserDataService {
   static const String _isLocalModeKey = 'is_local_mode';
   /// 片头/片尾跳过设置（按 source+id 存储）
   static const String _skipPointsKey = 'skip_points';
-  
+  /// 音量增强倍率（全局，1.0 表示原始音量）
+  static const String _volumeBoostKey = 'volume_boost';
+
   // 内存缓存
   static bool? _isLocalModeCache;
+  static double? _volumeBoostCache;
 
   // 保存用户登录信息
   static Future<void> saveUserData({
@@ -259,6 +262,29 @@ class UserDataService {
   // 同步获取本地模式设置（从内存缓存读取）
   static bool getIsLocalModeSync() {
     return _isLocalModeCache ?? false;
+  }
+
+  // 保存音量增强倍率（范围 1.0 ~ 3.0）
+  static Future<void> saveVolumeBoost(double boost) async {
+    final clamped = boost.clamp(1.0, 3.0);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_volumeBoostKey, clamped);
+    _volumeBoostCache = clamped;
+  }
+
+  // 获取音量增强倍率（默认 1.0），带内存缓存
+  static Future<double> getVolumeBoost() async {
+    if (_volumeBoostCache != null) return _volumeBoostCache!;
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getDouble(_volumeBoostKey) ?? 1.0;
+    final clamped = value.clamp(1.0, 3.0);
+    _volumeBoostCache = clamped;
+    return clamped;
+  }
+
+  // 同步获取音量增强倍率（从内存缓存读取，默认 1.0）
+  static double getVolumeBoostSync() {
+    return _volumeBoostCache ?? 1.0;
   }
 
   /// 读取某部剧的跳过设置。返回 intro（片头结束秒数）/ outro（片尾剩余秒数）

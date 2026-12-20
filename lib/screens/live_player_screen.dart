@@ -12,6 +12,7 @@ import '../utils/font_utils.dart';
 import '../services/theme_service.dart';
 import 'package:provider/provider.dart';
 import '../widgets/windows_title_bar.dart';
+import '../widgets/fullscreen_key_handler.dart';
 import '../widgets/switch_loading_overlay.dart';
 import '../widgets/filter_pill_hover.dart';
 import '../widgets/filter_options_selector.dart';
@@ -31,7 +32,7 @@ class LivePlayerScreen extends StatefulWidget {
 }
 
 class _LivePlayerScreenState extends State<LivePlayerScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, FullscreenKeyHandler<LivePlayerScreen> {
   late SystemUiOverlayStyle _originalStyle;
   bool _isInitialized = false;
   late LiveChannel _currentChannel;
@@ -86,6 +87,25 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
       duration: const Duration(milliseconds: 1000),
       vsync: this,
     )..repeat();
+    // 桌面端安装全局 ESC 退出全屏兜底
+    installFullscreenKeyHandler();
+  }
+
+  /// 全局 ESC：优先退出真全屏，其次退出网页全屏
+  @override
+  bool onEscapeFullscreen() {
+    if (!DeviceUtils.isPC()) return false;
+    final controller = _videoPlayerController;
+    if (controller != null && controller.isFullscreen) {
+      controller.exitFullscreen();
+      _scrollToCurrentProgram();
+      return true;
+    }
+    if (_isWebFullscreen) {
+      _exitWebFullscreen();
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -173,6 +193,8 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
 
   @override
   void dispose() {
+    // 移除全局 ESC 监听
+    uninstallFullscreenKeyHandler();
     // 恢复原始的系统UI样式
     SystemChrome.setSystemUIOverlayStyle(_originalStyle);
     _programScrollController.dispose();
@@ -622,8 +644,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen>
         });
       },
       onExitFullScreen: () {
-        // 退出全屏后，重新滚动到当前节目
+        // 退出全屏后，重新滚动到当前节目并恢复窗口
         _scrollToCurrentProgram();
+        restoreWindowAfterFullscreen();
       },
       onReady: _onVideoPlayerReady,
       live: true,

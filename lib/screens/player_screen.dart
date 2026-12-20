@@ -22,6 +22,7 @@ import '../widgets/player_details_panel.dart';
 import '../widgets/player_episodes_panel.dart';
 import '../widgets/player_sources_panel.dart';
 import '../widgets/windows_title_bar.dart';
+import '../widgets/fullscreen_key_handler.dart';
 
 class PlayerScreen extends StatefulWidget {
   final String? source;
@@ -48,7 +49,8 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver,
+        FullscreenKeyHandler<PlayerScreen> {
   late SystemUiOverlayStyle _originalStyle;
   bool _isInitialized = false;
   String? _errorMessage;
@@ -159,6 +161,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     )..repeat();
     // 添加应用生命周期监听器
     WidgetsBinding.instance.addObserver(this);
+    // 桌面端安装全局 ESC 退出全屏兜底
+    installFullscreenKeyHandler();
+  }
+
+  /// 全局 ESC：优先退出真全屏，其次退出网页全屏
+  @override
+  bool onEscapeFullscreen() {
+    if (!DeviceUtils.isPC()) return false;
+    final controller = _videoPlayerController;
+    if (controller != null && controller.isFullscreen) {
+      controller.exitFullscreen();
+      _onExitFullScreenRestored();
+      return true;
+    }
+    if (_isWebFullscreen) {
+      _exitWebFullscreen();
+      return true;
+    }
+    return false;
+  }
+
+  /// 退出全屏后恢复窗口布局（滚动定位等）
+  void _onExitFullScreenRestored() {
+    _scrollToCurrentEpisode();
   }
 
   /// 设置竖屏方向
@@ -712,6 +738,27 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// 搜索失败后的「重新尝试」：重置状态并重新执行完整的数据加载流程。
+  /// 之前这里只调用了 hideError()，导致 currentDetail 仍为 null，
+  /// 播放器与下方详情/选集/源列表区域全部空白。
+  void retryVideoData() {
+    if (!mounted) return;
+    setState(() {
+      _showError = false;
+      _errorMessage = null;
+      _isLoading = true;
+      _loadingMessage = '正在重新搜索播放源...';
+      _loadingEmoji = '🔍';
+      _loadingProgress = 0.0;
+      currentDetail = null;
+      allSources = [];
+      allSourcesSpeed = {};
+      _showSwitchLoadingOverlay = false;
+    });
+    // 重新走初始化参数 + 搜索 + 优选 + 播放的完整流程
+    initVideoData();
+  }
+
   void updateLoadingMessage(String message) {
     if (mounted) {
       setState(() {
@@ -1208,6 +1255,10 @@ class _PlayerScreenState extends State<PlayerScreen>
               setState(() {
                 _isWebFullscreen = isWebFullscreen;
               });
+            },
+            onExitFullScreen: () {
+              _onExitFullScreenRestored();
+              restoreWindowAfterFullscreen();
             },
           ),
         if (_isCasting && _dlnaDevice != null)
@@ -2594,7 +2645,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         width: double.infinity,
                         height: 48,
                         child: ElevatedButton(
-                          onPressed: hideError,
+                          onPressed: retryVideoData,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: isDarkMode
                                 ? const Color(0xFF2D3748)
@@ -2721,6 +2772,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _removeVideoProgressListener();
     // 移除应用生命周期监听器
     WidgetsBinding.instance.removeObserver(this);
+    // 移除全局 ESC 监听
+    uninstallFullscreenKeyHandler();
     // 恢复屏幕方向
     _restoreOrientation();
     // 恢复原始的系统UI样式

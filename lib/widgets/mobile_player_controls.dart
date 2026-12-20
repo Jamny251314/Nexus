@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
+import 'package:battery_plus/battery_plus.dart';
 import 'dlna_device_dialog.dart';
 import '../theme/nexus_theme.dart';
 
@@ -37,6 +38,9 @@ class MobilePlayerControls extends StatefulWidget {
   final Future<void> Function(double speed) onSetSpeed;
   final Future<void> Function() onEnterPipMode;
   final bool isPipMode;
+  /// 音量增强倍率（1.0~3.0）
+  final double volumeBoost;
+  final Future<void> Function(double boost) onSetVolumeBoost;
 
   const MobilePlayerControls({
     super.key,
@@ -65,6 +69,8 @@ class MobilePlayerControls extends StatefulWidget {
     required this.onSetSpeed,
     required this.onEnterPipMode,
     required this.isPipMode,
+    this.volumeBoost = 1.0,
+    required this.onSetVolumeBoost,
   });
 
   @override
@@ -91,6 +97,10 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
   Timer? _brightnessHideTimer;
   Timer? _timeUpdateTimer;
   String _currentTime = '';
+  // 电量显示（仅移动端全屏顶部使用）
+  final Battery _battery = Battery();
+  int _batteryLevel = -1;
+  BatteryState _batteryState = BatteryState.unknown;
 
   @override
   void initState() {
@@ -98,6 +108,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
     _initSystemControls();
     _listenPlayerStreams();
     _updateCurrentTime();
+    _updateBatteryLevel();
     _startTimeUpdateTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -357,16 +368,37 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
 
   void _updateCurrentTime() {
     final now = DateTime.now();
+    if (!mounted) return;
     setState(() {
       _currentTime = DateFormat('HH:mm').format(now);
     });
   }
 
+  /// 异步读取电量百分比与充电状态，失败时保持未知（不显示）
+  Future<void> _updateBatteryLevel() async {
+    try {
+      final level = await _battery.batteryLevel;
+      final state = await _battery.batteryState;
+      if (!mounted) return;
+      if (level != _batteryLevel || state != _batteryState) {
+        setState(() {
+          _batteryLevel = level;
+          _batteryState = state;
+        });
+      }
+    } catch (e) {
+      debugPrint('读取电量失败: $e');
+    }
+  }
+
   void _startTimeUpdateTimer() {
     _timeUpdateTimer?.cancel();
+    // 电量无需每秒刷新，每 15 秒读取一次即可
     _timeUpdateTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        _updateCurrentTime();
+      if (!mounted) return;
+      _updateCurrentTime();
+      if (_timeUpdateTimer!.tick % 15 == 0) {
+        _updateBatteryLevel();
       }
     });
   }
@@ -427,6 +459,78 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
         onCastStarted: widget.onCastStarted,
       ),
     );
+  }
+
+  /// 音量增强倍率选择（1x / 1.5x / 2x / 3x）
+  Future<void> _showVolumeBoostDialog() async {
+    final boosts = [1.0, 1.5, 2.0, 3.0];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final result = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                '音量增强',
+                style: TextStyle(
+                  color: isDark ? Colors.white : Colors.black87,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                '部分视频音量偏小，可选择增益放大播放音量',
+                style: TextStyle(
+                  color: isDark ? Colors.grey : Colors.grey[600],
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...boosts.map((boost) {
+              final selected = (boost - widget.volumeBoost).abs() < 0.01;
+              return ListTile(
+                leading: Icon(
+                  Icons.graphic_eq,
+                  color: selected
+                      ? NexusTheme.accent
+                      : (isDark ? Colors.white70 : Colors.black54),
+                ),
+                title: Text(
+                  boost == 1.0 ? '原始音量' : '${boost.toStringAsFixed(1)} 倍',
+                  style: TextStyle(
+                    color: selected
+                        ? NexusTheme.accent
+                        : (isDark ? Colors.white : Colors.black87),
+                    fontWeight:
+                        selected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+                trailing: selected
+                    ? Icon(Icons.check, color: NexusTheme.accent)
+                    : null,
+                onTap: () => Navigator.of(context).pop(boost),
+              );
+            }).toList(),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      await widget.onSetVolumeBoost(result);
+    }
   }
 
   Future<void> _showSpeedDialog() async {
@@ -668,18 +772,57 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
         opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
         duration: const Duration(milliseconds: 200),
         child: IgnorePointer(
-          child: Center(
-            child: Text(
-              _currentTime,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-              ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 52),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // 左侧占位，保证时间真正居中
+                const SizedBox(width: 28),
+                Text(
+                  _currentTime,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                _buildBatteryIndicator(),
+              ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// 顶部电量指示：电量百分比 + 电池图标（充电时显示闪电）
+  Widget _buildBatteryIndicator() {
+    if (_batteryLevel < 0) return const SizedBox(width: 28);
+    final isCharging = _batteryState == BatteryState.charging ||
+        _batteryState == BatteryState.full;
+    final icon = isCharging
+        ? Icons.battery_charging_full
+        : _batteryLevel <= 20
+            ? Icons.battery_alert
+            : Icons.battery_full;
+    final color = (_batteryLevel <= 20 && !isCharging)
+        ? NexusTheme.accent
+        : Colors.white;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$_batteryLevel%',
+          style: TextStyle(
+            color: color,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(width: 3),
+        Icon(icon, color: color, size: 18),
+      ],
     );
   }
 
@@ -937,6 +1080,50 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
                       ),
                     ),
                   ),
+                // 音量增强入口
+                GestureDetector(
+                  onTap: () async {
+                    _onUserInteraction();
+                    await _showVolumeBoostDialog();
+                  },
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(
+                          Icons.graphic_eq,
+                          color: widget.volumeBoost > 1.0
+                              ? NexusTheme.accent
+                              : Colors.white,
+                          size: _isFullscreen ? 22 : 20,
+                        ),
+                        if (widget.volumeBoost > 1.0)
+                          Positioned(
+                            right: -6,
+                            bottom: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 3, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: NexusTheme.primary,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '${widget.volumeBoost.toStringAsFixed(1)}x',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
                 if (!widget.live)
                   GestureDetector(
                     onTap: () async {

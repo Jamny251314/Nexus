@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pip/pip.dart';
+import '../services/user_data_service.dart';
 import 'mobile_player_controls.dart';
 import 'pc_player_controls.dart';
 import 'video_player_surface.dart';
@@ -147,8 +148,33 @@ class VideoPlayerWidgetController {
 
   double? get volume => _state._player?.state.volume;
 
+  /// 音量增强倍率（1.0=原始，最高 3.0）。设置后自动应用到当前播放器。
+  Future<void> setVolumeBoost(double boost) async {
+    await _state._setVolumeBoost(boost);
+  }
+
+  double get volumeBoost => _state._volumeBoost;
+
+  /// 设置基础音量（0~100），实际音量 = 基础音量 × 增益倍率
+  Future<void> setBaseVolume(double volume) async {
+    await _state._setBaseVolume(volume);
+  }
+
+  double get baseVolume => _state._baseVolume;
+
   void exitWebFullscreen() {
     _state._exitWebFullscreen();
+  }
+
+  /// 是否处于真全屏（桌面端 media_kit 全屏）
+  bool get isFullscreen => _state._videoState?.isFullscreen() ?? false;
+
+  /// 主动退出真全屏（供页面级 ESC 兜底调用）
+  void exitFullscreen() {
+    final state = _state._videoState;
+    if (state != null && state.isFullscreen()) {
+      state.exitFullscreen();
+    }
   }
 
   Future<void> dispose() async {
@@ -162,6 +188,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     with WidgetsBindingObserver {
   Player? _player;
   VideoController? _videoController;
+  VideoState? _videoState;
   bool _isInitialized = false;
   bool _hasCompleted = false;
   bool _isLoadingVideo = false;
@@ -195,12 +222,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   final Pip _pip = Pip();
   bool _isPipMode = false;
 
+  // ===== 音量增强（融合版新增）=====
+  /// 音量增益倍率，1.0 表示原始音量，最高 3.0
+  double _volumeBoost = 1.0;
+  /// 用户设置的系统/播放器基础音量（0~100）
+  double _baseVolume = 100.0;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentUrl = widget.url;
     _currentHeaders = widget.headers;
+    _loadVolumeBoost();
     _initializePlayer();
     _setupPip();
     _registerPipObserver();
@@ -218,12 +252,49 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
   }
 
+  /// 从本地读取音量增益倍率（异步），读取后应用到播放器
+  Future<void> _loadVolumeBoost() async {
+    final boost = await UserDataService.getVolumeBoost();
+    _volumeBoost = boost;
+    await _applyVolumeBoost();
+  }
+
+  /// 应用音量增益：底层 mpv 的 volume 允许超过 100，
+  /// 因此基础音量 × 倍率即可实现放大（如 100 × 2.0 = 200）。
+  Future<void> _applyVolumeBoost() async {
+    if (_playerDisposed || _player == null) return;
+    final target = (_baseVolume * _volumeBoost).clamp(0.0, 300.0);
+    try {
+      await _player!.setVolume(target);
+    } catch (e) {
+      debugPrint('VideoPlayerWidget: 应用音量增强失败 $e');
+    }
+  }
+
+  /// 设置音量增益倍率并持久化
+  Future<void> _setVolumeBoost(double boost) async {
+    _volumeBoost = boost.clamp(1.0, 3.0);
+    await UserDataService.saveVolumeBoost(_volumeBoost);
+    await _applyVolumeBoost();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// 设置基础音量（0~100）并应用增益
+  Future<void> _setBaseVolume(double volume) async {
+    _baseVolume = volume.clamp(0.0, 100.0);
+    await _applyVolumeBoost();
+  }
+
   Future<void> _initializePlayer() async {
     if (_playerDisposed) {
       return;
     }
     _player = Player();
     _videoController = VideoController(_player!);
+    // 初始化播放器后立即应用已保存的音量增强
+    await _applyVolumeBoost();
     _setupPlayerListeners();
     if (_currentUrl != null) {
       await _openCurrentMedia();
@@ -252,6 +323,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       );
       if (!mounted || _playerDisposed || _player == null) return;
       await _player!.setRate(_playbackSpeed.value);
+      // 换源/切集后重新应用音量增强，避免内核重置音量
+      await _applyVolumeBoost();
       if (!mounted || _playerDisposed) return;
       setState(() {
         _hasCompleted = false;
@@ -425,6 +498,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       );
       _playbackSpeed.value = currentSpeed;
       await _player!.setRate(currentSpeed);
+      // 换源后重新应用音量增强
+      await _applyVolumeBoost();
       if (mounted) {
         setState(() {
           _hasCompleted = false;
@@ -600,6 +675,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
           ? Video(
               controller: _videoController!,
               controls: (state) {
+                // 保存 VideoState 供 controller 主动查询/退出全屏
+                _videoState = state;
                 return widget.surface == VideoPlayerSurface.desktop
                     ? PCPlayerControls(
                         state: state,
@@ -627,6 +704,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                         live: widget.live,
                         playbackSpeedListenable: _playbackSpeed,
                         onSetSpeed: _setPlaybackSpeed,
+                        volumeBoost: _volumeBoost,
+                        onSetVolumeBoost: _setVolumeBoost,
+                        baseVolume: _baseVolume,
+                        onSetBaseVolume: _setBaseVolume,
                       )
                     : MobilePlayerControls(
                         player: _player!,
@@ -654,6 +735,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                         onSetSpeed: _setPlaybackSpeed,
                         onEnterPipMode: _enterPipMode,
                         isPipMode: _isPipMode,
+                        volumeBoost: _volumeBoost,
+                        onSetVolumeBoost: _setVolumeBoost,
                       );
               },
             )
