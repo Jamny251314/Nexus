@@ -15,6 +15,7 @@ import '../models/douban_movie.dart';
 import '../models/play_record.dart';
 import '../services/page_cache_service.dart';
 import '../widgets/switch_loading_overlay.dart';
+import '../widgets/nexus_loading_view.dart';
 import '../widgets/dlna_player.dart';
 import '../widgets/dlna_device_dialog.dart';
 import '../utils/device_utils.dart';
@@ -133,6 +134,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // 网页全屏状态
   bool _isWebFullscreen = false;
+  /// 宽屏模式（隐藏下方信息区，让播放器占满可用高度）
+  bool _isWideScreen = false;
 
   // 播放器的 GlobalKey，用于保持播放器状态
   final GlobalKey _playerKey = GlobalKey();
@@ -1276,6 +1279,11 @@ class _PlayerScreenState extends State<PlayerScreen>
             onWebFullscreenChanged: (isWebFullscreen) {
               setState(() {
                 _isWebFullscreen = isWebFullscreen;
+              });
+            },
+            onWideScreenChanged: (isWide) {
+              setState(() {
+                _isWideScreen = isWide;
               });
             },
             onExitFullScreen: () {
@@ -2862,7 +2870,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                   children: [
                     // 主要内容（不包含播放器）
                     if (!_isWebFullscreen)
-                      if (_isTablet && !_isPortraitTablet)
+                      if (DeviceUtils.isPC())
+                        // 电脑端：播放器在上、信息在下（无右侧栏）
+                        _buildPCLayout(theme)
+                      else if (_isTablet && !_isPortraitTablet)
                         // 平板横屏模式：左右布局
                         _buildTabletLandscapeLayout(theme)
                       else if (_isPortraitTablet)
@@ -2871,8 +2882,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                       else
                         // 手机模式：保持原有布局
                         _buildPhoneLayout(theme),
-                    // 播放器层（使用 Positioned 控制位置和大小）
-                    _buildPlayerLayer(theme),
+                    // 播放器层（PC 端已内嵌在布局树中，避免绝对定位覆盖导致错位）
+                    if (!DeviceUtils.isPC() || _isWebFullscreen)
+                      _buildPlayerLayer(theme),
                     // 错误覆盖层
                     if (_showError && _errorMessage != null)
                       _buildErrorOverlay(theme),
@@ -2885,6 +2897,43 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         ),
       ),
+    );
+  }
+
+  /// 电脑端播放页布局（参照 B 站网页播放页）：
+  /// 单栏 = 播放器（上）+ 信息区（下），按本轮要求不再显示右侧栏。
+  /// 播放器直接位于布局树内，不再用 Positioned 覆盖内容层，修复显示错位。
+  Widget _buildPCLayout(ThemeData theme) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Column(
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  // 保持 16:9；常规模式限高 68% 给下方信息区留空间，
+                  // 宽屏模式（隐藏信息区）可占满可用高度。
+                  final height = math.min(
+                    constraints.maxWidth / (16 / 9),
+                    constraints.maxHeight * (_isWideScreen ? 1.0 : 0.68),
+                  );
+                  return SizedBox(
+                    height: height,
+                    child: Container(
+                      key: _playerKey,
+                      color: Colors.black,
+                      child: _buildPlayerWidget(),
+                    ),
+                  );
+                },
+              ),
+              if (!_isWideScreen)
+                Expanded(child: _buildVideoDetailSection(theme)),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -3069,152 +3118,35 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
-  /// 构建加载覆盖层
+  /// 构建加载覆盖层（三端统一 Nexus 品牌加载动画）
   Widget _buildLoadingOverlay(ThemeData theme) {
-    final isDarkMode = theme.brightness == Brightness.dark;
-
     // macOS 下需要额外的顶部 padding 来避免与透明标题栏重叠
     final topPadding = DeviceUtils.isMacOS()
         ? MediaQuery.of(context).padding.top + 32
         : MediaQuery.of(context).padding.top + 8;
 
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      decoration: BoxDecoration(
-        gradient: isDarkMode
-            ? null
-            : const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xFFe6f3fb),
-                  Color(0xFFeaf3f7),
-                  Color(0xFFf7f7f3),
-                  Color(0xFFe9ecef),
-                  Color(0xFFdbe3ea),
-                  Color(0xFFd3dde6),
-                ],
-                stops: [0.0, 0.18, 0.38, 0.60, 0.80, 1.0],
-              ),
-        color: isDarkMode ? Colors.black : null,
-      ),
-      child: Stack(
-        children: [
-          // PC 端左上角返回按钮
-          if (DeviceUtils.isPC())
-            Positioned(
-              top: topPadding + 4,
-              left: 16,
-              child: _HoverBackButton(
-                onTap: _onBackPressed,
-                iconColor: isDarkMode
-                    ? const Color(0xFFffffff)
-                    : const Color(0xFF2c3e50),
-              ),
-            ),
-          // 中心加载内容：Nexus 品牌动画
-          Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // 旋转的品牌渐变环
-                    RotationTransition(
-                      turns: _loadingAnimationController,
-                      child: SizedBox(
-                        width: 108,
-                        height: 108,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                              NexusTheme.accent),
-                          backgroundColor:
-                              NexusTheme.primary.withValues(alpha: 0.18),
-                        ),
-                      ),
-                    ),
-                    // 呼吸的 Nexus 徽标
-                    ScaleTransition(
-                      scale: Tween<double>(begin: 0.92, end: 1.08).animate(
-                        CurvedAnimation(
-                            parent: _loadingAnimationController,
-                            curve: Curves.easeInOut),
-                      ),
-                      child: Image.asset(
-                        'assets/images/nexus_emblem.png',
-                        width: 62,
-                        height: 62,
-                        errorBuilder: (_, __, ___) => Icon(
-                          Icons.play_circle_filled,
-                          color: NexusTheme.accent,
-                          size: 62,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                // NEXUS 品牌文字（渐变）
-                ShaderMask(
-                  shaderCallback: (bounds) =>
-                      NexusTheme.brandGradient.createShader(bounds),
-                  child: const Text(
-                    'NEXUS',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 6,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                // 阶段进度条
-                Container(
-                  width: 200,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDarkMode ? Colors.grey[700] : Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: _loadingProgress,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: NexusTheme.brandGradient,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                // 加载阶段文案
-                AnimatedBuilder(
-                  animation: _textAnimationController,
-                  builder: (context, child) {
-                    return Text(
-                      _loadingMessage,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 1,
-                        color: (isDarkMode ? Colors.white70 : Colors.black54)
-                            .withOpacity(
-                          0.4 + (_textAnimationController.value * 0.6),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+    return Stack(
+      children: [
+        // 「正在获取视频源」与「视频加载中」共用同一套品牌加载动画
+        NexusLoadingView(
+          message: _loadingMessage,
+          progress: _loadingProgress,
+          animationController: _loadingAnimationController,
+          backgroundColor: Colors.black,
+          subtitle: 'Nexus · 正在为你准备播放',
+          scale: DeviceUtils.isPC() ? 1.0 : 0.72,
+        ),
+        // PC 端左上角返回按钮
+        if (DeviceUtils.isPC())
+          Positioned(
+            top: topPadding + 4,
+            left: 16,
+            child: _HoverBackButton(
+              onTap: _onBackPressed,
+              iconColor: Colors.white,
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 }

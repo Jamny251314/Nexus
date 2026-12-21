@@ -829,55 +829,56 @@ class _MainLayoutState extends State<MainLayout> {
           ),
         ),
         const SizedBox(width: 12),
-        // 用户按钮
-        MouseRegion(
-          cursor:
-              DeviceUtils.isPC() ? SystemMouseCursors.click : MouseCursor.defer,
-          onEnter: DeviceUtils.isPC()
-              ? (_) {
-                  setState(() {
-                    _isUserButtonHovered = true;
-                  });
-                }
-              : null,
-          onExit: DeviceUtils.isPC()
-              ? (_) {
-                  setState(() {
-                    _isUserButtonHovered = false;
-                  });
-                }
-              : null,
-          child: GestureDetector(
-            onTap: () {
-              setState(() {
-                _showUserMenu = true;
-              });
-            },
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: DeviceUtils.isPC() && _isUserButtonHovered
-                    ? (themeService.isDarkMode
-                        ? const Color(0xFF333333)
-                        : const Color(0xFFe0e0e0))
-                    : Colors.transparent,
-              ),
-              child: Center(
-                child: Icon(
-                  LucideIcons.user,
-                  color: themeService.isDarkMode
-                      ? const Color(0xFFffffff)
-                      : const Color(0xFF2c3e50),
-                  size: 24,
-                  weight: 1.0,
+        // 用户按钮（本轮要求：电脑端顶部最右方不显示头像）
+        if (!DeviceUtils.isPC())
+          MouseRegion(
+            cursor:
+                DeviceUtils.isPC() ? SystemMouseCursors.click : MouseCursor.defer,
+            onEnter: DeviceUtils.isPC()
+                ? (_) {
+                    setState(() {
+                      _isUserButtonHovered = true;
+                    });
+                  }
+                : null,
+            onExit: DeviceUtils.isPC()
+                ? (_) {
+                    setState(() {
+                      _isUserButtonHovered = false;
+                    });
+                  }
+                : null,
+            child: GestureDetector(
+              onTap: () {
+                setState(() {
+                  _showUserMenu = true;
+                });
+              },
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: DeviceUtils.isPC() && _isUserButtonHovered
+                      ? (themeService.isDarkMode
+                          ? const Color(0xFF333333)
+                          : const Color(0xFFe0e0e0))
+                      : Colors.transparent,
+                ),
+                child: Center(
+                  child: Icon(
+                    LucideIcons.user,
+                    color: themeService.isDarkMode
+                        ? const Color(0xFFffffff)
+                        : const Color(0xFF2c3e50),
+                    size: 24,
+                    weight: 1.0,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

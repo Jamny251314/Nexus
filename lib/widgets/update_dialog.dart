@@ -34,6 +34,25 @@ class _UpdateDialogState extends State<UpdateDialog> {
   bool _downloading = false;
   double _progress = 0.0;
   String? _status;
+  bool _autoUpdate = true;
+  bool _autoDownload = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAutoUpdateSettings();
+  }
+
+  Future<void> _loadAutoUpdateSettings() async {
+    final auto = await VersionService.isAutoUpdateEnabled();
+    final download = await VersionService.isAutoDownloadEnabled();
+    if (mounted) {
+      setState(() {
+        _autoUpdate = auto;
+        _autoDownload = download;
+      });
+    }
+  }
 
   Future<void> _startUpdate() async {
     final asset = VersionService.pickAsset(widget.versionInfo);
@@ -299,6 +318,66 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           ),
                         ),
                       ],
+                      // 自动更新设置（启动时后台检查 / 自动下载安装包）
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          const Icon(Icons.autorenew_rounded,
+                              size: 18, color: Color(0xFF27AE60)),
+                          const SizedBox(width: 8),
+                          Text(
+                            '启动时自动检查更新',
+                            style: FontUtils.poppins(
+                              fontSize: 13,
+                              color: themeService.isDarkMode
+                                  ? const Color(0xFFCCCCCC)
+                                  : const Color(0xFF666666),
+                            ),
+                          ),
+                          const Spacer(),
+                          SizedBox(
+                            height: 28,
+                            child: Switch(
+                              value: _autoUpdate,
+                              activeColor: const Color(0xFF27AE60),
+                              onChanged: (v) {
+                                setState(() => _autoUpdate = v);
+                                VersionService.setAutoUpdateEnabled(v);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          const Icon(Icons.download_rounded,
+                              size: 18, color: Color(0xFF27AE60)),
+                          const SizedBox(width: 8),
+                          Text(
+                            '自动下载安装包',
+                            style: FontUtils.poppins(
+                              fontSize: 13,
+                              color: themeService.isDarkMode
+                                  ? const Color(0xFFCCCCCC)
+                                  : const Color(0xFF666666),
+                            ),
+                          ),
+                          const Spacer(),
+                          SizedBox(
+                            height: 28,
+                            child: Switch(
+                              value: _autoDownload && _autoUpdate,
+                              activeColor: const Color(0xFF27AE60),
+                              onChanged: _autoUpdate
+                                  ? (v) {
+                                      setState(() => _autoDownload = v);
+                                      VersionService.setAutoDownloadEnabled(v);
+                                    }
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

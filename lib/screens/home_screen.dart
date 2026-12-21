@@ -52,27 +52,21 @@ class _HomeScreenState extends State<HomeScreen> {
     _checkForUpdates();
   }
 
-  /// 检查应用更新
+  /// 自动更新：启动 3 秒后后台检查，开启自动下载时静默下载安装包，
+  /// 再按「每天最多一次 / 已忽略版本」的节流策略弹出更新提示。
   void _checkForUpdates() async {
     // 延迟3秒后检查更新，避免影响页面加载
     await Future.delayed(const Duration(seconds: 3));
     if (!mounted) return;
 
     try {
-      final versionInfo = await VersionService.checkForUpdate();
-
+      final versionInfo = await VersionService.autoCheckAndDownload();
       if (versionInfo != null && mounted) {
-        final shouldShow = await VersionService.shouldShowUpdatePrompt(
-          versionInfo.latestVersion,
-        );
-
-        if (shouldShow && mounted) {
-          UpdateDialog.show(context, versionInfo);
-        }
+        await UpdateDialog.show(context, versionInfo);
       }
     } catch (e) {
       // 静默失败，不影响用户体验
-      print('检查更新失败: $e');
+      print('自动检查更新失败: $e');
     }
   }
 

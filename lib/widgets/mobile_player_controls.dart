@@ -8,6 +8,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'dlna_device_dialog.dart';
+import 'nexus_loading_view.dart';
 import '../theme/nexus_theme.dart';
 
 /// 播放器图标：采用 Flutter 内置 Material Icons（主流视频 App 同款矢量图标）
@@ -628,9 +629,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
       ),
     );
     if (!mounted || action == null) return;
-    if (action == 'skip') {
-      await _showSkipPointsMenu();
-    } else if (action == 'boost') {
+    if (action == 'boost') {
       await _showVolumeBoostDialog();
     } else if (action == 'speed') {
       await _showSpeedDialog();
@@ -1078,7 +1077,8 @@ child: _NexusIcon(
     final position = _dragPosition ?? _position;
     final duration = _duration;
     return Positioned(
-      bottom: _isFullscreen ? 4.0 : -6.0,
+      // 修正：原 bottom 为 -6（非全屏）会把控件栏压到屏幕外造成「显示不全」
+      bottom: 0,
       left: 0,
       right: 0,
       child: AnimatedOpacity(
@@ -1090,152 +1090,169 @@ child: _NexusIcon(
             padding: EdgeInsets.only(
               left: _isFullscreen ? 16.0 : 8.0,
               right: _isFullscreen ? 16.0 : 8.0,
-              bottom: _isFullscreen ? 8.0 : 8.0,
+              bottom: 8.0 + MediaQuery.of(context).padding.bottom,
             ),
-            child: Row(
-              children: [
-                // 上一集 / 播放暂停 / 下一集 —— 紧凑成组
-                if (!widget.live)
-                  GestureDetector(
-                    onTap: () {
-                      _onUserInteraction();
-                      widget.onPrevEpisode?.call();
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      child: _NexusIcon(
-                        iconData: _PlayerIcons.prev,
-                        size: _isFullscreen ? 26 : 22,
-                      ),
-                    ),
-                  ),
-                // 播放/暂停
-                GestureDetector(
-                  onTap: _togglePlayPause,
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: _NexusIcon(
-                      iconData: _isPlaying ? _PlayerIcons.pause : _PlayerIcons.play,
-                      size: _isFullscreen ? 30 : 26,
-                    ),
-                  ),
-                ),
-                if (!widget.isLastEpisode && !widget.live)
-                  GestureDetector(
-                    onTap: () {
-                      _onUserInteraction();
-                      widget.onNextEpisode?.call();
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      child: _NexusIcon(
-                        iconData: _PlayerIcons.next,
-                        size: _isFullscreen ? 26 : 22,
-                      ),
-                    ),
-                  ),
-                // 时间信息移到进度条附近（与进度条同侧，紧凑显示）
-                if (!widget.live)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Text(
-                      '${_formatDuration(position)} / ${_formatDuration(duration)}',
-                      style: const TextStyle(color: Colors.white70, fontSize: 11),
-                    ),
-                  ),
-                const Spacer(),
-                // 片头片尾设置（独立按钮）
-                if (!widget.live)
-                  GestureDetector(
-                    onTap: () async {
-                      _onUserInteraction();
-                      await _showSkipPointsMenu();
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      child: _NexusIcon(
-                        iconData: _PlayerIcons.skipEnd,
-                        size: _isFullscreen ? 22 : 19,
-                      ),
-                    ),
-                  ),
-                // 更多设置：音量增强 / 倍速
-                GestureDetector(
-                  onTap: () async {
-                    _onUserInteraction();
-                    await _showMoreSheet();
-                  },
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        _NexusIcon(
-                          iconData: _PlayerIcons.more,
-                          size: _isFullscreen ? 22 : 20,
-                        ),
-                        if (widget.volumeBoost > 1.0 ||
-                            widget.playbackSpeedListenable.value != 1.0)
-                          Positioned(
-                            right: 2,
-                            top: 2,
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: NexusTheme.accent,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // 沿用原项目控件排版：所有控件入口固定在同一位置，
+                // 窄屏仅压缩尺寸、时间文本用 Flexible 简化，不再收起或转移入口。
+                final narrow = constraints.maxWidth < 420;
+                return Row(
+                  children: [
+                    // 上一集 / 播放暂停 / 下一集 —— 紧凑成组
+                    if (!widget.live)
+                      GestureDetector(
+                        onTap: () {
+                          _onUserInteraction();
+                          widget.onPrevEpisode?.call();
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          child: _NexusIcon(
+                            iconData: _PlayerIcons.prev,
+                            size: _isFullscreen ? 26 : 22,
                           ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (Platform.isAndroid)
-                  GestureDetector(
-                    onTap: () async {
-                      _onUserInteraction();
-                      await _enterPipMode();
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      child: _NexusIcon(
-                        iconData: _PlayerIcons.pip,
-                        size: _isFullscreen ? 22 : 20,
+                        ),
+                      ),
+                    // 播放/暂停
+                    GestureDetector(
+                      onTap: _togglePlayPause,
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: _NexusIcon(
+                          iconData:
+                              _isPlaying ? _PlayerIcons.pause : _PlayerIcons.play,
+                          size: _isFullscreen ? 30 : 26,
+                        ),
                       ),
                     ),
-                  ),
-                GestureDetector(
-                  onTap: () {
-                    _onUserInteraction();
-                    if (_isFullscreen) {
-                      _exitFullscreen();
-                    } else {
-                      _enterFullscreen();
-                    }
-                  },
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                    padding: EdgeInsets.only(
-                      left: _isFullscreen ? 12 : 5,
-                      right: _isFullscreen ? 12 : 8,
+                    if (!widget.isLastEpisode && !widget.live)
+                      GestureDetector(
+                        onTap: () {
+                          _onUserInteraction();
+                          widget.onNextEpisode?.call();
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          child: _NexusIcon(
+                            iconData: _PlayerIcons.next,
+                            size: _isFullscreen ? 26 : 22,
+                          ),
+                        ),
+                      ),
+                    // 时间用 Flexible 包裹：空间不足时自动压缩/省略，不挤压右侧按钮
+                    if (!widget.live)
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            narrow
+                                ? _formatDuration(position)
+                                : '${_formatDuration(position)} / ${_formatDuration(duration)}',
+                            style: const TextStyle(
+                                color: Colors.white70, fontSize: 11),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    // 片头片尾设置（原项目位置，所有屏宽一致）
+                    if (!widget.live)
+                      GestureDetector(
+                        onTap: () async {
+                          _onUserInteraction();
+                          await _showSkipPointsMenu();
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          child: _NexusIcon(
+                            iconData: _PlayerIcons.skipEnd,
+                            size: _isFullscreen ? 22 : 19,
+                          ),
+                        ),
+                      ),
+                    // 更多设置：音量增强 / 倍速（原项目分配）
+                    GestureDetector(
+                      onTap: () async {
+                        _onUserInteraction();
+                        await _showMoreSheet();
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            _NexusIcon(
+                              iconData: _PlayerIcons.more,
+                              size: _isFullscreen ? 22 : 20,
+                            ),
+                            if (widget.volumeBoost > 1.0 ||
+                                widget.playbackSpeedListenable.value != 1.0)
+                              Positioned(
+                                right: 2,
+                                top: 2,
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: NexusTheme.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                    child: _NexusIcon(
-                      iconData: _isFullscreen
-                          ? _PlayerIcons.fullscreenExit
-                          : _PlayerIcons.fullscreen,
-                      size: _isFullscreen ? 28 : 24,
+                    // 画中画（原项目位置，所有屏宽一致）
+                    if (Platform.isAndroid)
+                      GestureDetector(
+                        onTap: () async {
+                          _onUserInteraction();
+                          await _enterPipMode();
+                        },
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          child: _NexusIcon(
+                            iconData: _PlayerIcons.pip,
+                            size: _isFullscreen ? 22 : 20,
+                          ),
+                        ),
+                      ),
+                    // 全屏（始终显示，确保控件栏右侧完整可见）
+                    GestureDetector(
+                      onTap: () {
+                        _onUserInteraction();
+                        if (_isFullscreen) {
+                          _exitFullscreen();
+                        } else {
+                          _enterFullscreen();
+                        }
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        padding: EdgeInsets.only(
+                          left: _isFullscreen ? 12 : 5,
+                          right: _isFullscreen ? 12 : 8,
+                        ),
+                        child: _NexusIcon(
+                          iconData: _isFullscreen
+                              ? _PlayerIcons.fullscreenExit
+                              : _PlayerIcons.fullscreen,
+                          size: _isFullscreen ? 28 : 24,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -1728,106 +1745,16 @@ class _MobileVideoProgressBarState extends State<_MobileVideoProgressBar> {
   }
 }
 
-/// Nexus 品牌加载动画：旋转渐变环 + 呼吸徽标 + 品牌文字
-class _NexusLoadingView extends StatefulWidget {
+/// 播放器内视频加载态：复用三端统一的 Nexus 品牌加载动画。
+class _NexusLoadingView extends StatelessWidget {
   const _NexusLoadingView();
 
   @override
-  State<_NexusLoadingView> createState() => _NexusLoadingViewState();
-}
-
-class _NexusLoadingViewState extends State<_NexusLoadingView>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Container(
-      color: const Color(0xB3000000),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                // 旋转的品牌渐变进度环
-                RotationTransition(
-                  turns: _controller,
-                  child: SizedBox(
-                    width: 92,
-                    height: 92,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(NexusTheme.accent),
-                      backgroundColor:
-                          NexusTheme.primary.withValues(alpha: 0.18),
-                    ),
-                  ),
-                ),
-                // 中心品牌徽标（脉冲呼吸）
-                ScaleTransition(
-                  scale: Tween<double>(begin: 0.92, end: 1.08).animate(
-                    CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-                  ),
-                  child: Image.asset(
-                    'assets/images/nexus_emblem.png',
-                    width: 52,
-                    height: 52,
-                    errorBuilder: (_, __, ___) => Icon(
-                      Icons.play_circle_filled,
-                      color: NexusTheme.accent,
-                      size: 52,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            // NEXUS 品牌文字（品牌渐变）
-            ShaderMask(
-              shaderCallback: (bounds) =>
-                  NexusTheme.brandGradient.createShader(bounds),
-              child: const Text(
-                'NEXUS',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 5,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            // 动态省略号
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                final dots = '.' * ((_controller.value * 4).floor() % 4);
-                return Text(
-                  '正在加载$dots',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    letterSpacing: 1,
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
+    return const NexusLoadingView(
+      message: '正在加载...',
+      backgroundColor: Color(0xB3000000),
+      scale: 0.72,
     );
   }
 }
-

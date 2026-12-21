@@ -33,6 +33,8 @@ class VideoPlayerWidget extends StatefulWidget {
   final int? totalEpisodes;
   final String? sourceName;
   final Function(bool isWebFullscreen)? onWebFullscreenChanged;
+  /// 宽屏模式切换（仅 PC 播放器控件使用）
+  final ValueChanged<bool>? onWideScreenChanged;
   final VoidCallback? onExitFullScreen;
   final bool live;
   final Function(bool isPipMode)? onPipModeChanged;
@@ -60,6 +62,7 @@ class VideoPlayerWidget extends StatefulWidget {
     this.totalEpisodes,
     this.sourceName,
     this.onWebFullscreenChanged,
+    this.onWideScreenChanged,
     this.onExitFullScreen,
     this.live = false,
     this.onPipModeChanged,
@@ -701,12 +704,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                         videoUrl: _currentUrl ?? '',
                         isLastEpisode: widget.isLastEpisode,
                         isLoadingVideo: _isLoadingVideo,
-                        onCastStarted: widget.onCastStarted,
                         videoTitle: widget.videoTitle,
                         currentEpisodeIndex: widget.currentEpisodeIndex,
                         totalEpisodes: widget.totalEpisodes,
                         sourceName: widget.sourceName,
                         onWebFullscreenChanged: widget.onWebFullscreenChanged,
+                        onWideScreenChanged: widget.onWideScreenChanged,
                         onExitWebFullscreenCallbackReady: (callback) {
                           _exitWebFullscreenCallback = callback;
                         },

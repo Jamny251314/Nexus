@@ -87,117 +87,91 @@ class PlayerDetailsPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 主要信息区域
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // 主要信息区域（上下分布：上海报 / 下信息）
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 左侧封面
-              _buildCoverImage(context, cover, 'douban', isDarkMode),
-              const SizedBox(width: 16),
-              // 右侧信息
-              Expanded(
-                child: SizedBox(
-                  height: 160,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.max,
+              _buildCoverImage(context, cover, 'douban', isDarkMode,
+                  width: double.infinity, height: 196),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: isDarkMode ? Colors.white : Colors.black,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (originalTitle != null &&
+                  originalTitle.isNotEmpty &&
+                  originalTitle != title)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    originalTitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                      fontStyle: FontStyle.italic,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              if (rate != null && rate.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      // 标题
                       Text(
-                        title,
+                        rate,
                         style: theme.textTheme.headlineSmall?.copyWith(
+                          color: Colors.orange,
                           fontWeight: FontWeight.bold,
-                          color: isDarkMode ? Colors.white : Colors.black,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      // 原标题
-                      if (originalTitle != null &&
-                          originalTitle.isNotEmpty &&
-                          originalTitle != title)
-                        Text(
-                          originalTitle,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: isDarkMode
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
-                            fontStyle: FontStyle.italic,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      const Spacer(),
-                      // 底部信息区域
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (countries.isNotEmpty || languages.isNotEmpty)
-                            Text(
-                              [
-                                if (countries.isNotEmpty) countries.join(' | '),
-                                if (languages.isNotEmpty) languages.join(' | '),
-                              ].join(' | '),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                          const SizedBox(height: 4),
-                          Text(
-                            year,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: isDarkMode
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          if (duration != null && duration.isNotEmpty) ...[
-                            Text(
-                              duration,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                          if (totalEpisodes != null && totalEpisodes > 1) ...[
-                            Text(
-                              '全${totalEpisodes}集',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                        ],
-                      ),
+                      const SizedBox(width: 8),
+                      _buildStarRating(rate, isDarkMode),
                     ],
                   ),
                 ),
-              ),
-              // 评分
-              if (rate != null && rate.isNotEmpty)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      rate,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        color: Colors.orange,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    _buildStarRating(rate, isDarkMode),
-                  ],
+              const SizedBox(height: 10),
+              if (countries.isNotEmpty || languages.isNotEmpty)
+                Text(
+                  [
+                    if (countries.isNotEmpty) countries.join(' | '),
+                    if (languages.isNotEmpty) languages.join(' | '),
+                  ].join(' | '),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  ),
                 ),
+              const SizedBox(height: 4),
+              Text(
+                year,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+              if (duration != null && duration.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  duration,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+              ],
+              if (totalEpisodes != null && totalEpisodes > 1) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '全${totalEpisodes}集',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),
@@ -300,83 +274,57 @@ class PlayerDetailsPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 主要信息区域
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // 主要信息区域（上下分布：上海报 / 下信息）
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 左侧封面
-              _buildCoverImage(context, cover, currentDetail?.source, isDarkMode),
-              const SizedBox(width: 16),
-              // 右侧信息
-              Expanded(
-                child: SizedBox(
-                  height: 160,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.max,
-                    children: [
-                      // 标题
-                      Text(
-                        title,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+              _buildCoverImage(context, cover, currentDetail?.source, isDarkMode,
+                  width: double.infinity, height: 196),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: isDarkMode ? Colors.white : Colors.black,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 10),
+              if (sourceName != null && sourceName.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                          color: isDarkMode ? Colors.grey[600]! : Colors.grey[400]!),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      sourceName,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
                       ),
-                      const Spacer(),
-                      // 底部信息区域
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (sourceName != null && sourceName.isNotEmpty) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 3),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                    color: isDarkMode
-                                        ? Colors.grey[600]!
-                                        : Colors.grey[400]!),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                sourceName,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: isDarkMode
-                                      ? Colors.grey[300]
-                                      : Colors.grey[700],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                          Text(
-                            year,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: isDarkMode
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          if (totalEpisodes > 1)
-                            Text(
-                              '全${totalEpisodes}集',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
                 ),
+              const SizedBox(height: 6),
+              Text(
+                year,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                ),
               ),
+              if (totalEpisodes > 1) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '全${totalEpisodes}集',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),
@@ -447,10 +395,18 @@ class PlayerDetailsPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildCoverImage(BuildContext context, String cover, String? source, bool isDarkMode) {
+  Widget _buildCoverImage(
+    BuildContext context,
+    String cover,
+    String? source,
+    bool isDarkMode, {
+    double width = 120,
+    double height = 160,
+  }) {
+    final dpr = MediaQuery.of(context).devicePixelRatio;
     return SizedBox(
-      width: 120,
-      height: 160,
+      width: width.isFinite ? width : null,
+      height: height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: cover.isNotEmpty
@@ -463,23 +419,23 @@ class PlayerDetailsPanel extends StatelessWidget {
                   return CachedNetworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
-                    width: 120,
-                    height: 160,
+                    width: width.isFinite ? width : null,
+                    height: height,
                     cacheKey: imageUrl,
                     httpHeaders: headers,
-                    memCacheWidth: (120 * MediaQuery.of(context).devicePixelRatio).round(),
-                    memCacheHeight: (160 * MediaQuery.of(context).devicePixelRatio).round(),
+                    memCacheWidth: width.isFinite ? (width * dpr).round() : null,
+                    memCacheHeight: (height * dpr).round(),
                     placeholder: (context, url) => Container(
-                      width: 120,
-                      height: 160,
+                      width: width.isFinite ? width : null,
+                      height: height,
                       decoration: BoxDecoration(
                         color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
                     errorWidget: (context, url, error) => Container(
-                      width: 120,
-                      height: 160,
+                      width: width.isFinite ? width : null,
+                      height: height,
                       color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
                       child: const Icon(Icons.movie, size: 50),
                     ),
@@ -489,8 +445,8 @@ class PlayerDetailsPanel extends StatelessWidget {
                 },
               )
             : Container(
-                width: 120,
-                height: 160,
+                width: width.isFinite ? width : null,
+                height: height,
                 color: isDarkMode ? Colors.grey[800] : Colors.grey[200],
                 child: const Icon(Icons.movie, size: 50),
               ),

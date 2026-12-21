@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Nexus Player Demo</title>
+<style>
+  body{margin:0;font-family:sans-serif;background:#111;color:#fff}
+  .player{position:relative;width:100%;max-width:800px;margin:20px auto;background:#000}
+  .video{width:100%;height:auto;display:block}
+  .controls{position:absolute;bottom:0;left:0;width:100%;background:rgba(0,0,0,.7);display:flex;align-items:center;padding:5px}
+  .play-btn,.full-btn{width:30px;height:30px;background:#f00;margin:0 5px;cursor:pointer}
+  .progress{flex:1;margin:0 10px;display:flex;align-items:center}
+  .progress .bar{flex:1;height:5px;background:#444;background-size:9px 9px;background-image:linear-gradient(to right,#aaa 1px,#444 0)}
+  .progress .handle{width:10px;height:10px;background:#f90;border-radius:50%;margin-left:-5px;cursor:grab}
+  .poster-section{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px}
+  .poster{width:60px;height:90px;background:#555;border:1px solid #888}
+  .loading{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:14px}
+</style>
+</head>
+<body>
+<div class="player">
+  <video class="video" src="https://www.w3schools.com/html/mov_bbb.mp4" controls="false"></video>
+  <div class="poster-section">
+    <div class="poster"></div>
+    <div class="poster"></div>
+  </div>
+  <div class="controls">
+    <div class="play-btn"></div>
+    <div class="progress"><div class="bar"><div class="handle"></div></div></div>
+    <div class="full-btn"></div>
+  </div>
+  <div class="loading">加载中...</div>
+</div>
+<script>
+const video=document.querySelector('.video');
+const playBtn=document.querySelector('.play-btn');
+const fullBtn=document.querySelector('.full-btn');
+const loading=document.querySelector('.loading');
+playBtn.onclick=()=>{video.paused?video.play():video.pause();};
+video.onplaying=()=>loading.style.display='none';
+video.onpause=()=>loading.style.display='none';
+fullBtn.onclick=()=>{video.requestFullscreen();};
+</script>
+</body>
+</html>

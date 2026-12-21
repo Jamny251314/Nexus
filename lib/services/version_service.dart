@@ -12,6 +12,8 @@ class VersionService {
   static const String githubApiUrl = 'https://api.github.com/repos/Jamny251314/Nexus/releases/latest';
   static const String _lastCheckKey = 'last_version_check';
   static const String _dismissedVersionKey = 'dismissed_version';
+  static const String _autoUpdateEnabledKey = 'auto_update_enabled';
+  static const String _autoDownloadKey = 'auto_download_update';
 
   /// 检查是否有新版本
   static Future<VersionInfo?> checkForUpdate() async {
@@ -170,6 +172,48 @@ class VersionService {
   static Future<void> dismissVersion(String version) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_dismissedVersionKey, version);
+  }
+
+  /// 自动更新开关（默认开启：启动时后台检查新版本）
+  static Future<bool> isAutoUpdateEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_autoUpdateEnabledKey) ?? true;
+  }
+
+  static Future<void> setAutoUpdateEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoUpdateEnabledKey, enabled);
+  }
+
+  /// 自动下载安装包开关（默认关闭，避免静默消耗流量）
+  static Future<bool> isAutoDownloadEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_autoDownloadKey) ?? false;
+  }
+
+  static Future<void> setAutoDownloadEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoDownloadKey, enabled);
+  }
+
+  /// 后台自动检查并执行可选的自动下载，返回是否需要弹出更新提示。
+  /// 手动「检查更新」仍走 checkForUpdate + UpdateDialog，不受节流影响。
+  static Future<VersionInfo?> autoCheckAndDownload() async {
+    if (!await isAutoUpdateEnabled()) return null;
+    final info = await checkForUpdate();
+    if (info == null) return null;
+    if (!await shouldShowUpdatePrompt(info.latestVersion)) return null;
+    if (await isAutoDownloadEnabled()) {
+      final asset = pickAsset(info);
+      if (asset != null) {
+        try {
+          await downloadAsset(asset);
+        } catch (e) {
+          print('自动下载更新包失败: $e');
+        }
+      }
+    }
+    return info;
   }
 
   /// 清除忽略记录（用于测试或重置）

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'dlna_device_dialog.dart';
+import 'nexus_loading_view.dart';
 import '../theme/nexus_theme.dart';
 import '../services/desktop_window_service.dart';
 
@@ -20,7 +20,6 @@ class _PlayerIcons {
   static const IconData lockOpen = Icons.lock_open_rounded;
   static const IconData fullscreen = Icons.fullscreen_rounded;
   static const IconData fullscreenExit = Icons.fullscreen_exit_rounded;
-  static const IconData cast = Icons.cast_rounded;
   static const IconData volumeOff = Icons.volume_off_rounded;
   static const IconData volumeDown = Icons.volume_down_rounded;
   static const IconData volumeUp = Icons.volume_up_rounded;
@@ -130,12 +129,12 @@ class PCPlayerControls extends StatefulWidget {
   final String videoUrl;
   final bool isLastEpisode;
   final bool isLoadingVideo;
-  final Function(dynamic)? onCastStarted;
   final String? videoTitle;
   final int? currentEpisodeIndex;
   final int? totalEpisodes;
   final String? sourceName;
-  final Function(bool isFullscreen)? onDLNAButtonPressed;
+  /// 宽屏模式切换（B 站式：隐藏下方信息区）
+  final ValueChanged<bool>? onWideScreenChanged;
   final Function(bool isWebFullscreen)? onWebFullscreenChanged;
   final Function(VoidCallback)? onExitWebFullscreenCallbackReady;
   final VoidCallback? onExitFullScreen;
@@ -164,12 +163,11 @@ class PCPlayerControls extends StatefulWidget {
     required this.videoUrl,
     this.isLastEpisode = false,
     this.isLoadingVideo = false,
-    this.onCastStarted,
     this.videoTitle,
     this.currentEpisodeIndex,
     this.totalEpisodes,
     this.sourceName,
-    this.onDLNAButtonPressed,
+    this.onWideScreenChanged,
     this.onWebFullscreenChanged,
     this.onExitWebFullscreenCallbackReady,
     this.onExitFullScreen,
@@ -210,6 +208,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   Timer? _volumeMenuHideTimer;
   final FocusNode _focusNode = FocusNode();
   bool _alwaysOnTop = false;
+  bool _isWide = false;
 
   // 全局快捷键：焦点被画面或按钮抢走时，空格键仍然可以控制播放/暂停
   late final bool Function(KeyEvent event) _globalKeyHandler = _handleGlobalKey;
@@ -506,44 +505,6 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     }
   }
 
-  Future<void> _showDLNADialog() async {
-    if (widget.player.state.playing) {
-      if (!widget.live) {
-        widget.player.pause();
-      }
-      widget.onPause?.call();
-    }
-
-    // 如果在全屏状态，通知父组件并退出全屏
-    if (_isFullscreen) {
-      widget.onDLNAButtonPressed?.call(true);
-      _toggleFullscreen();
-    } else {
-      // 非全屏状态，直接显示对话框
-      await _showDLNADialogInternal();
-    }
-  }
-
-  Future<void> _showDLNADialogInternal() async {
-    // 获取当前播放位置
-    final resumePos = widget.player.state.position;
-
-    if (mounted) {
-      await showDialog(
-        context: context,
-        builder: (context) => DLNADeviceDialog(
-          currentUrl: widget.videoUrl,
-          resumePosition: resumePos,
-          videoTitle: widget.videoTitle,
-          currentEpisodeIndex: widget.currentEpisodeIndex,
-          totalEpisodes: widget.totalEpisodes,
-          sourceName: widget.sourceName,
-          onCastStarted: widget.onCastStarted,
-        ),
-      );
-    }
-  }
-
   // 处理键盘事件
   /// 全局空格键处理：播放器 Focus 失焦时仍能播放/暂停
   bool _handleGlobalKey(KeyEvent event) {
@@ -813,7 +774,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                 ),
               ),
             ),
-            // 顶部投屏按钮
+            // 顶部快捷按钮：沿用原项目分配（片头/片尾设置 + 窗口置顶），
+            // 电脑端已移除投屏控件，其他端保持不变。
             Positioned(
               top: effectiveFullscreen ? 8 : 4,
               right: effectiveFullscreen ? 16.0 : 8.0,
@@ -825,7 +787,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // 片头/片尾设置移到顶部，缓解底部按键拥挤
+                      // 片头/片尾设置：原项目放在顶部快捷区，底部控件栏不再重复
                       if (!widget.live)
                         HoverButton(
                           padding: const EdgeInsets.all(6),
@@ -856,23 +818,31 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                             ),
                           ),
                         ),
-                      HoverButton(
-                        padding: const EdgeInsets.all(6),
-                        onTap: () async {
-                          _onUserInteraction();
-                          await _showDLNADialog();
-                        },
-                        child: _NexusIcon(
-                          iconData: _PlayerIcons.cast,
-                          color: Colors.white,
-                          size: effectiveFullscreen ? 24 : 20,
-                        ),
-                      ),
                     ],
                   ),
                 ),
               ),
             ),
+            // 全屏时顶部显示视频标题（B 站式）
+            if (effectiveFullscreen)
+              Positioned(
+                top: effectiveFullscreen ? 14 : 8,
+                left: 60,
+                child: AnimatedOpacity(
+                  opacity: _controlsVisible ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    child: Text(
+                      widget.videoTitle ?? '',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             // 中央播放/暂停按钮 - 暂停时始终显示
             Positioned.fill(
               child: Center(
@@ -939,9 +909,9 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                 ),
               ),
             ),
-            // 底部控制栏
+            // 底部控制栏（B 站式：进度条独立一行 + 单行控件栏）
             Positioned(
-              bottom: effectiveFullscreen ? 4.0 : -6.0,
+              bottom: effectiveFullscreen ? 4.0 : 0.0,
               left: 0,
               right: 0,
               child: AnimatedOpacity(
@@ -956,12 +926,11 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                       padding: EdgeInsets.only(
                         left: effectiveFullscreen ? 16.0 : 8.0,
                         right: effectiveFullscreen ? 16.0 : 8.0,
-                        top: effectiveFullscreen ? 0.0 : 0.0,
-                        bottom: effectiveFullscreen ? 8.0 : 8.0,
+                        bottom: effectiveFullscreen ? 8.0 : 4.0,
                       ),
                       child: Row(
                         children: [
-                          // 上一集（与播放/下一集成组）
+                          // ===== 左组：上一集 / 播放暂停 / 下一集 / 时间 =====
                           if (!widget.live)
                             HoverButton(
                               onTap: () {
@@ -1002,7 +971,9 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 size: effectiveFullscreen ? 28 : 24,
                               ),
                             ),
-                          const SizedBox(width: 4),
+                          // 时间紧跟播放按钮（B 站式）
+                          if (!widget.live) _buildPositionIndicator(),
+                          // ===== 音量：hover 竖向滑块 =====
                           MouseRegion(
                             key: _volumeButtonKey,
                             cursor: SystemMouseCursors.click,
@@ -1018,9 +989,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               setState(() {
                                 _isHoveringVolumeButton = false;
                               });
-                              // 延迟检查是否需要隐藏菜单
-                              Future.delayed(
-                                  const Duration(milliseconds: 100), () {
+                              Future.delayed(const Duration(milliseconds: 100), () {
                                 if (mounted &&
                                     !_isHoveringVolumeButton &&
                                     !_isHoveringVolumeMenu) {
@@ -1036,11 +1005,9 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 _onUserInteraction();
                                 final currentVolume = widget.baseVolume;
                                 if (currentVolume > 0) {
-                                  // 静音
                                   _volumeBeforeMute = currentVolume;
                                   widget.onSetBaseVolume(0);
                                 } else {
-                                  // 恢复音量
                                   widget.onSetBaseVolume(_volumeBeforeMute);
                                 }
                                 setState(() {});
@@ -1050,8 +1017,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 decoration: _isHoveringVolumeButton
                                     ? BoxDecoration(
                                         shape: BoxShape.circle,
-                                        color: Colors.grey
-                                            .withValues(alpha: 0.5),
+                                        color: Colors.grey.withValues(alpha: 0.5),
                                       )
                                     : null,
                                 child: _NexusIcon(
@@ -1062,8 +1028,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          // 音量增强按钮（倍率 > 1 时高亮并显示倍数）
+                          // ===== 音量增强 =====
                           MouseRegion(
                             key: _boostButtonKey,
                             cursor: SystemMouseCursors.click,
@@ -1079,8 +1044,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               setState(() {
                                 _isHoveringBoostButton = false;
                               });
-                              Future.delayed(
-                                  const Duration(milliseconds: 120), () {
+                              Future.delayed(const Duration(milliseconds: 120), () {
                                 if (mounted &&
                                     !_isHoveringBoostButton &&
                                     !_isHoveringBoostMenu) {
@@ -1103,8 +1067,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 decoration: widget.volumeBoost > 1.0
                                     ? BoxDecoration(
                                         shape: BoxShape.circle,
-                                        color: NexusTheme.primary
-                                            .withValues(alpha: 0.35),
+                                        color: NexusTheme.primary.withValues(alpha: 0.35),
                                       )
                                     : null,
                                 child: Stack(
@@ -1126,8 +1089,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                               horizontal: 3, vertical: 1),
                                           decoration: BoxDecoration(
                                             color: NexusTheme.primary,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
+                                            borderRadius: BorderRadius.circular(4),
                                           ),
                                           child: Text(
                                             '${widget.volumeBoost.toStringAsFixed(1)}x',
@@ -1144,55 +1106,67 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               ),
                             ),
                           ),
-                          if (!widget.live)
-                            Expanded(
-                              child: _buildPositionIndicator(),
-                            ),
-                          if (!widget.live)
-                            MouseRegion(
-                              key: _speedButtonKey,
-                              cursor: SystemMouseCursors.click,
-                              onEnter: (_) {
-                                setState(() {
-                                  _isHoveringSpeedButton = true;
-                                  _showSpeedMenu = true;
-                                  _controlsVisible = true;
-                                });
-                                _hideTimer?.cancel();
-                              },
-                              onExit: (_) {
-                                setState(() {
-                                  _isHoveringSpeedButton = false;
-                                });
-                                // 延迟检查是否需要隐藏菜单
-                                Future.delayed(const Duration(milliseconds: 100),
-                                    () {
-                                  if (mounted &&
-                                      !_isHoveringSpeedButton &&
-                                      !_isHoveringSpeedMenu) {
-                                    setState(() {
-                                      _showSpeedMenu = false;
-                                    });
-                                    _startHideTimer();
-                                  }
-                                });
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: _isHoveringSpeedButton
-                                    ? BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: Colors.grey.withValues(alpha: 0.5),
-                                      )
-                                    : null,
-                                child: _NexusIcon(
-                                  iconData: _PlayerIcons.more,
+                          const Spacer(),
+                          // ===== 右组：倍速 / 宽屏 / 网页全屏 / 全屏（无投屏、无重复设置入口） =====
+                          MouseRegion(
+                            key: _speedButtonKey,
+                            cursor: SystemMouseCursors.click,
+                            onEnter: (_) {
+                              setState(() {
+                                _isHoveringSpeedButton = true;
+                                _showSpeedMenu = true;
+                                _controlsVisible = true;
+                              });
+                              _hideTimer?.cancel();
+                            },
+                            onExit: (_) {
+                              setState(() {
+                                _isHoveringSpeedButton = false;
+                              });
+                              Future.delayed(const Duration(milliseconds: 100), () {
+                                if (mounted &&
+                                    !_isHoveringSpeedButton &&
+                                    !_isHoveringSpeedMenu) {
+                                  setState(() {
+                                    _showSpeedMenu = false;
+                                  });
+                                  _startHideTimer();
+                                }
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: _isHoveringSpeedButton
+                                  ? BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.grey.withValues(alpha: 0.5),
+                                    )
+                                  : null,
+                              child: Text(
+                                '${widget.player.state.rate.toStringAsFixed(1)}x',
+                                style: const TextStyle(
                                   color: Colors.white,
-                                  size: effectiveFullscreen ? 22 : 20,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
-                          if (widget.live) const Spacer(),
+                          ),
+                          HoverButton(
+                            onTap: () {
+                              _onUserInteraction();
+                              setState(() => _isWide = !_isWide);
+                              widget.onWideScreenChanged?.call(_isWide);
+                            },
+                            child: Tooltip(
+                              message: _isWide ? '退出宽屏' : '宽屏',
+                              child: _NexusIcon(
+                                iconData: Icons.aspect_ratio_rounded,
+                                color: _isWide ? NexusTheme.accent : Colors.white,
+                                size: effectiveFullscreen ? 24 : 20,
+                              ),
+                            ),
+                          ),
                           // 网页全屏按钮（仅在非真全屏时显示）
                           if (!_isFullscreen)
                             HoverButton(
@@ -2020,105 +1994,16 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
 }
 
 /// Nexus 品牌加载动画：旋转渐变环 + 呼吸徽标 + 品牌文字
-class _NexusLoadingView extends StatefulWidget {
+/// 播放器内视频加载态：复用三端统一的 Nexus 品牌加载动画。
+class _NexusLoadingView extends StatelessWidget {
   const _NexusLoadingView();
 
   @override
-  State<_NexusLoadingView> createState() => _NexusLoadingViewState();
-}
-
-class _NexusLoadingViewState extends State<_NexusLoadingView>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Container(
-      color: const Color(0xB3000000),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                // 旋转的品牌渐变进度环
-                RotationTransition(
-                  turns: _controller,
-                  child: SizedBox(
-                    width: 92,
-                    height: 92,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3,
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(NexusTheme.accent),
-                      backgroundColor:
-                          NexusTheme.primary.withValues(alpha: 0.18),
-                    ),
-                  ),
-                ),
-                // 中心品牌徽标（脉冲呼吸）
-                ScaleTransition(
-                  scale: Tween<double>(begin: 0.92, end: 1.08).animate(
-                    CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-                  ),
-                  child: Image.asset(
-                    'assets/images/nexus_emblem.png',
-                    width: 52,
-                    height: 52,
-                    errorBuilder: (_, __, ___) => Icon(
-                      Icons.play_circle_filled,
-                      color: NexusTheme.accent,
-                      size: 52,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            // NEXUS 品牌文字（品牌渐变）
-            ShaderMask(
-              shaderCallback: (bounds) =>
-                  NexusTheme.brandGradient.createShader(bounds),
-              child: const Text(
-                'NEXUS',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 5,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            // 动态省略号
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                final dots = '.' * ((_controller.value * 4).floor() % 4);
-                return Text(
-                  '正在加载$dots',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    letterSpacing: 1,
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
+    return const NexusLoadingView(
+      message: '正在加载...',
+      backgroundColor: Color(0xB3000000),
+      scale: 1.0,
     );
   }
 }
-
