@@ -22,12 +22,14 @@ class _PlayerIcons {
   static const IconData next = Icons.skip_next_rounded;
   static const IconData favorite = Icons.favorite_border_rounded;
   static const IconData lock = Icons.lock_rounded;
+  static const IconData lockOpen = Icons.lock_open_rounded;
   static const IconData fullscreen = Icons.fullscreen_rounded;
   static const IconData fullscreenExit = Icons.fullscreen_exit_rounded;
   static const IconData more = Icons.more_horiz_rounded;
   static const IconData cast = Icons.cast_rounded;
   static const IconData pip = Icons.picture_in_picture_alt_rounded;
   static const IconData speed2x = Icons.speed_rounded;
+  static const IconData skipEnd = Icons.fast_forward_rounded;
   static const IconData battery = Icons.battery_full_rounded;
   static const IconData brightness_low = Icons.brightness_low_rounded;
   static const IconData brightness_high = Icons.brightness_high_rounded;
@@ -61,6 +63,7 @@ class MobilePlayerControls extends StatefulWidget {
   final VoidCallback? onBackPressed;
   final Function(bool) onFullscreenChange;
   final VoidCallback? onNextEpisode;
+  final VoidCallback? onPrevEpisode;
   final VoidCallback? onPause;
   /// 用户主动 seek 的登记回调（融合版，避免被广告回退检测误判）
   final void Function(Duration position)? onUserSeek;
@@ -94,6 +97,7 @@ class MobilePlayerControls extends StatefulWidget {
     this.onBackPressed,
     required this.onFullscreenChange,
     this.onNextEpisode,
+    this.onPrevEpisode,
     this.onPause,
     this.onUserSeek,
     this.onSetIntroEnd,
@@ -414,7 +418,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
     final now = DateTime.now();
     if (!mounted) return;
     setState(() {
-      _currentTime = DateFormat('HH:mm').format(now);
+      _currentTime = DateFormat('HH:mm:ss').format(now);
     });
   }
 
@@ -598,12 +602,6 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!widget.live)
-              ListTile(
-                leading: const Icon(Icons.fast_forward),
-                title: const Text('片头/片尾设置'),
-                onTap: () => Navigator.of(context).pop('skip'),
-              ),
             ListTile(
               leading: const Icon(Icons.graphic_eq),
               title: const Text('音量增强'),
@@ -715,9 +713,8 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
         Positioned.fill(child: _buildGestureLayer()),
         _buildTopGradient(),
         _buildBottomGradient(),
-        if (_isFullscreen) _buildCurrentTime(),
+        _buildCurrentTime(),
         _buildBackButton(),
-        _buildCastButton(),
         _buildCenterPlayPause(),
         _buildProgressBar(),
         _buildBottomControls(),
@@ -843,32 +840,63 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
   }
 
   Widget _buildCurrentTime() {
+    // 统一顶部栏：时间居中，右侧「电量 + 投屏」同一行、垂直居中对齐
     return Positioned(
-      top: 8,
+      top: _isFullscreen ? 8 : 4,
       left: 0,
       right: 0,
       child: AnimatedOpacity(
         opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
         duration: const Duration(milliseconds: 200),
-        child: IgnorePointer(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 52),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // 左侧占位，保证时间真正居中
-                const SizedBox(width: 28),
-                Text(
-                  _currentTime,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // 左侧返回按钮占位，保证时间真正居中
+              SizedBox(width: _isFullscreen ? 40 : 36),
+              Expanded(
+                child: Center(
+                  // 系统时间仅在全屏显示，非全屏保持占位以稳定右侧图标位置
+                  child: _isFullscreen
+                      ? Text(
+                          _currentTime,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
-                _buildBatteryIndicator(),
-              ],
-            ),
+              ),
+              // 右侧：电量 + 投屏图标，统一尺寸与垂直对齐
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _buildBatteryIndicator(),
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () async {
+                      _onUserInteraction();
+                      if (!widget.live) {
+                        widget.player.pause();
+                      }
+                      await _showDLNADialog();
+                    },
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: _NexusIcon(
+                        iconData: _PlayerIcons.cast,
+                        size: _isFullscreen ? 24 : 20,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -954,37 +982,6 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
               padding: const EdgeInsets.all(8),
               child: _NexusIcon(
                 iconData: _PlayerIcons.back,
-                size: _isFullscreen ? 24 : 20,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCastButton() {
-    return Positioned(
-      top: _isFullscreen ? 8 : 4,
-      right: _isFullscreen ? 16.0 : 8.0,
-      child: AnimatedOpacity(
-        opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 200),
-        child: IgnorePointer(
-          ignoring: !_controlsVisible || _isLocked,
-          child: GestureDetector(
-            onTap: () async {
-              _onUserInteraction();
-              if (!widget.live) {
-                widget.player.pause();
-              }
-              await _showDLNADialog();
-            },
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              child: _NexusIcon(
-                iconData: _PlayerIcons.cast,
                 size: _isFullscreen ? 24 : 20,
               ),
             ),
@@ -1097,15 +1094,31 @@ child: _NexusIcon(
             ),
             child: Row(
               children: [
-                // 播放/暂停 - 44px (与 prototype 保持一致)
+                // 上一集 / 播放暂停 / 下一集 —— 紧凑成组
+                if (!widget.live)
+                  GestureDetector(
+                    onTap: () {
+                      _onUserInteraction();
+                      widget.onPrevEpisode?.call();
+                    },
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      child: _NexusIcon(
+                        iconData: _PlayerIcons.prev,
+                        size: _isFullscreen ? 26 : 22,
+                      ),
+                    ),
+                  ),
+                // 播放/暂停
                 GestureDetector(
                   onTap: _togglePlayPause,
                   behavior: HitTestBehavior.opaque,
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: _NexusIcon(
                       iconData: _isPlaying ? _PlayerIcons.pause : _PlayerIcons.play,
-                      size: _isFullscreen ? 28 : 24,
+                      size: _isFullscreen ? 30 : 26,
                     ),
                   ),
                 ),
@@ -1117,38 +1130,40 @@ child: _NexusIcon(
                     },
                     behavior: HitTestBehavior.opaque,
                     child: Container(
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(6),
                       child: _NexusIcon(
-                        iconData: _PlayerIcons.prev,
-                        size: _isFullscreen ? 28 : 24,
+                        iconData: _PlayerIcons.next,
+                        size: _isFullscreen ? 26 : 22,
                       ),
                     ),
                   ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 8.0, right: 8.0),
+                // 时间信息移到进度条附近（与进度条同侧，紧凑显示）
+                if (!widget.live)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10),
                     child: Text(
                       '${_formatDuration(position)} / ${_formatDuration(duration)}',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                      style: const TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ),
-                ),
+                const Spacer(),
+                // 片头片尾设置（独立按钮）
                 if (!widget.live)
                   GestureDetector(
-                    onTap: () {
+                    onTap: () async {
                       _onUserInteraction();
-                      widget.onNextEpisode?.call();
+                      await _showSkipPointsMenu();
                     },
                     behavior: HitTestBehavior.opaque,
                     child: Container(
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(6),
                       child: _NexusIcon(
-                        iconData: _PlayerIcons.next,
-                        size: _isFullscreen ? 28 : 24,
+                        iconData: _PlayerIcons.skipEnd,
+                        size: _isFullscreen ? 22 : 19,
                       ),
                     ),
                   ),
-                // 更多设置：片头片尾 / 音量增强 / 倍速
+                // 更多设置：音量增强 / 倍速
                 GestureDetector(
                   onTap: () async {
                     _onUserInteraction();
@@ -1422,16 +1437,18 @@ child: _NexusIcon(
       );
     }
 
+    // 锁屏按钮：锁定时保持常显（不随控制栏隐藏），图标与颜色随状态切换
     return Positioned(
-      right: 16.0,
+      right: _isFullscreen ? 16.0 : 8.0,
       top: 0,
       bottom: 0,
       child: Center(
         child: AnimatedOpacity(
-          opacity: _controlsVisible ? 1.0 : 0.0,
+          // 锁定时始终显示，方便识别状态并解锁；未锁时随控制栏显隐
+          opacity: (_isLocked || _controlsVisible) ? 1.0 : 0.0,
           duration: const Duration(milliseconds: 200),
           child: IgnorePointer(
-            ignoring: !_controlsVisible,
+            ignoring: !_isLocked && !_controlsVisible,
             child: GestureDetector(
               onTap: () {
                 setState(() {
@@ -1439,18 +1456,36 @@ child: _NexusIcon(
                   _controlsVisible = true;
                 });
                 _startHideTimer();
+                // 点击反馈：明确提示当前锁定状态
+                final msg = _isLocked ? '已锁定屏幕' : '已解锁屏幕';
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    duration: const Duration(milliseconds: 1200),
+                    behavior: SnackBarBehavior.floating,
+                    margin: const EdgeInsets.only(bottom: 80),
+                  ),
+                );
               },
               behavior: HitTestBehavior.opaque,
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
+                  color: _isLocked
+                      ? NexusTheme.primary.withValues(alpha: 0.9)
+                      : Colors.black.withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(24),
+                  border: _isLocked
+                      ? Border.all(
+                          color: NexusTheme.accent.withValues(alpha: 0.8),
+                          width: 1.5)
+                      : null,
                 ),
-child: _NexusIcon(
-                    iconData: _PlayerIcons.lock,
-                    size: 24,
-                  ),
+                child: _NexusIcon(
+                  iconData: _isLocked ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
+                  size: 24,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),

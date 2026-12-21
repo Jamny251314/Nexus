@@ -899,6 +899,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     _checkAndSaveProgress();
   }
 
+  /// 处理上一集按钮点击
+  void _onPrevEpisode() {
+    if (currentDetail == null) return;
+
+    // 检查是否为第一集
+    if (currentEpisodeIndex <= 0) {
+      _showToast('已经是第一集了');
+      return;
+    }
+
+    setState(() {
+      _showSwitchLoadingOverlay = true;
+      _switchLoadingMessage = '切换选集...';
+    });
+
+    _saveProgress(force: true, scene: '上一集按钮');
+
+    startPlay(currentEpisodeIndex - 1, 0);
+  }
+
   /// 处理下一集按钮点击
   void _onNextEpisode() {
     if (currentDetail == null) return;
@@ -1235,6 +1255,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             },
             onReady: _onVideoPlayerReady,
             onNextEpisode: _onNextEpisode,
+            onPrevEpisode: _onPrevEpisode,
             onVideoCompleted: _onVideoCompleted,
             onOutroReached: _onOutroReached,
             onSetIntroEnd: _setIntroEndHere,
@@ -1266,6 +1287,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             device: _dlnaDevice,
             onBackPressed: _onBackPressed,
             onNextEpisode: _onNextEpisode,
+            onPrevEpisode: _onPrevEpisode,
             onVideoCompleted: _onVideoCompleted,
             isLastEpisode: currentDetail != null &&
                 currentEpisodeIndex >= currentDetail!.episodes.length - 1,
@@ -3091,7 +3113,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     : const Color(0xFF2c3e50),
               ),
             ),
-          // 中心加载内容
+          // 中心加载内容：Nexus 品牌动画
           Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -3099,41 +3121,58 @@ class _PlayerScreenState extends State<PlayerScreen>
                 Stack(
                   alignment: Alignment.center,
                   children: [
-                    // 旋转的背景方块（半透明绿色）
+                    // 旋转的品牌渐变环
                     RotationTransition(
                       turns: _loadingAnimationController,
-                      child: Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2ecc71).withOpacity(0.3),
-                          borderRadius: BorderRadius.circular(20),
+                      child: SizedBox(
+                        width: 108,
+                        height: 108,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                              NexusTheme.accent),
+                          backgroundColor:
+                              NexusTheme.primary.withValues(alpha: 0.18),
                         ),
                       ),
                     ),
-                    // 中间的图标容器（减小尺寸，删除阴影）
-                    Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF2ecc71), Color(0xFF27ae60)],
-                        ),
-                        borderRadius: BorderRadius.circular(16),
+                    // 呼吸的 Nexus 徽标
+                    ScaleTransition(
+                      scale: Tween<double>(begin: 0.92, end: 1.08).animate(
+                        CurvedAnimation(
+                            parent: _loadingAnimationController,
+                            curve: Curves.easeInOut),
                       ),
-                      child: Center(
-                        child: Text(
-                          _loadingEmoji,
-                          style: const TextStyle(fontSize: 24),
+                      child: Image.asset(
+                        'assets/images/nexus_emblem.png',
+                        width: 62,
+                        height: 62,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.play_circle_filled,
+                          color: NexusTheme.accent,
+                          size: 62,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 40),
-                // 进度条
+                const SizedBox(height: 18),
+                // NEXUS 品牌文字（渐变）
+                ShaderMask(
+                  shaderCallback: (bounds) =>
+                      NexusTheme.brandGradient.createShader(bounds),
+                  child: const Text(
+                    'NEXUS',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 6,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 28),
+                // 阶段进度条
                 Container(
                   width: 200,
                   height: 4,
@@ -3146,25 +3185,26 @@ class _PlayerScreenState extends State<PlayerScreen>
                     widthFactor: _loadingProgress,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2ecc71),
+                        gradient: NexusTheme.brandGradient,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(height: 20),
-                // 加载文案
+                // 加载阶段文案
                 AnimatedBuilder(
                   animation: _textAnimationController,
                   builder: (context, child) {
                     return Text(
                       _loadingMessage,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.w500,
+                        letterSpacing: 1,
                         color: (isDarkMode ? Colors.white70 : Colors.black54)
                             .withOpacity(
-                          0.3 + (_textAnimationController.value * 0.7),
+                          0.4 + (_textAnimationController.value * 0.6),
                         ),
                       ),
                     );

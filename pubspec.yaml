@@ -41,6 +41,7 @@ dependencies:
   google_fonts: ^8.1.0
   flutter_svg: ^2.0.10+1
   http: ^1.2.1
+  open_filex: ^4.6.0
   shared_preferences: ^2.2.3
   lucide_icons_flutter: ^3.1.14+1
   provider: ^6.1.2

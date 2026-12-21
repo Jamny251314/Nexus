@@ -16,10 +16,29 @@ class UserDataService {
   static const String _skipPointsKey = 'skip_points';
   /// 音量增强倍率（全局，1.0 表示原始音量）
   static const String _volumeBoostKey = 'volume_boost';
+  /// 上次退出播放页时的播放状态（true=播放中，false=已暂停）
+  static const String _wasPlayingKey = 'was_playing_on_exit';
 
   // 内存缓存
   static bool? _isLocalModeCache;
   static double? _volumeBoostCache;
+  static bool? _wasPlayingCache;
+
+  /// 保存上次播放状态（播放中/已暂停）
+  static Future<void> saveWasPlaying(bool playing) async {
+    _wasPlayingCache = playing;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_wasPlayingKey, playing);
+  }
+
+  /// 读取上次播放状态（默认 true，即首次进入自动播放）
+  static Future<bool> getWasPlaying() async {
+    if (_wasPlayingCache != null) return _wasPlayingCache!;
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getBool(_wasPlayingKey) ?? true;
+    _wasPlayingCache = value;
+    return value;
+  }
 
   // 保存用户登录信息
   static Future<void> saveUserData({

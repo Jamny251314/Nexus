@@ -119,6 +119,7 @@ class PCPlayerControls extends StatefulWidget {
   final Player player;
   final VoidCallback? onBackPressed;
   final VoidCallback? onNextEpisode;
+  final VoidCallback? onPrevEpisode;
   final VoidCallback? onPause;
   /// 用户主动 seek 的登记回调（融合版，避免被广告回退检测误判）
   final void Function(Duration position)? onUserSeek;
@@ -154,6 +155,7 @@ class PCPlayerControls extends StatefulWidget {
     required this.player,
     this.onBackPressed,
     this.onNextEpisode,
+    this.onPrevEpisode,
     this.onPause,
     this.onUserSeek,
     this.onSetIntroEnd,
@@ -959,6 +961,19 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                       ),
                       child: Row(
                         children: [
+                          // 上一集（与播放/下一集成组）
+                          if (!widget.live)
+                            HoverButton(
+                              onTap: () {
+                                _onUserInteraction();
+                                widget.onPrevEpisode?.call();
+                              },
+                              child: _NexusIcon(
+                                iconData: _PlayerIcons.prev,
+                                color: Colors.white,
+                                size: effectiveFullscreen ? 24 : 20,
+                              ),
+                            ),
                           HoverButton(
                             onTap: () {
                               _onUserInteraction();

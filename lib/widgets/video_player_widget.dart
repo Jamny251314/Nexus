@@ -17,6 +17,7 @@ class VideoPlayerWidget extends StatefulWidget {
   final Function(VideoPlayerWidgetController)? onControllerCreated;
   final VoidCallback? onReady;
   final VoidCallback? onNextEpisode;
+  final VoidCallback? onPrevEpisode;
   final VoidCallback? onVideoCompleted;
   /// 片尾跳过时间点到达时触发（区别于自然播放完成）
   final VoidCallback? onOutroReached;
@@ -45,6 +46,7 @@ class VideoPlayerWidget extends StatefulWidget {
     this.onControllerCreated,
     this.onReady,
     this.onNextEpisode,
+    this.onPrevEpisode,
     this.onVideoCompleted,
     this.onOutroReached,
     this.onSetIntroEnd,
@@ -316,13 +318,15 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       _isLoadingVideo = true;
     });
     try {
+      // 记住上次播放状态：上次暂停则进入后保持暂停，否则自动续播
+      final shouldPlay = await UserDataService.getWasPlaying();
       await _player!.open(
         Media(
           _currentUrl!,
           start: startAt,
           httpHeaders: _currentHeaders ?? const <String, String>{},
         ),
-        play: true,
+        play: shouldPlay,
       );
       if (!mounted || _playerDisposed || _player == null) return;
       await _player!.setRate(_playbackSpeed.value);
@@ -417,6 +421,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
     _playingSubscription = _player!.stream.playing.listen((playing) {
       if (!mounted) return;
+      // 记住播放状态：把当前播放/暂停状态持久化，供下次进入时决定是否自动续播
+      UserDataService.saveWasPlaying(playing);
       // 融合版修复：不再在暂停时重置 _hasCompleted。
       // 广告插入期间的缓冲/暂停会让"完成"事件被重复触发，
       // 进而出现"回到开头重新播放"。完成标志只在媒体真正切换时重置。
@@ -686,6 +692,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                         player: _player!,
                         onBackPressed: widget.onBackPressed,
                         onNextEpisode: widget.onNextEpisode,
+                        onPrevEpisode: widget.onPrevEpisode,
                         onUserSeek: _registerExpectedSeek,
                         onSetIntroEnd: widget.onSetIntroEnd,
                         onSetOutroStart: widget.onSetOutroStart,
@@ -719,6 +726,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                         onBackPressed: widget.onBackPressed,
                         onFullscreenChange: (_) {},
                         onNextEpisode: widget.onNextEpisode,
+                        onPrevEpisode: widget.onPrevEpisode,
                         onUserSeek: _registerExpectedSeek,
                         onSetIntroEnd: widget.onSetIntroEnd,
                         onSetOutroStart: widget.onSetOutroStart,

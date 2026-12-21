@@ -1,103 +1,177 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:open_filex/open_filex.dart';
 
 class VersionService {
   static const String githubRepoUrl = 'https://github.com/Jamny251314/Nexus';
   static const String githubApiUrl = 'https://api.github.com/repos/Jamny251314/Nexus/releases/latest';
   static const String _lastCheckKey = 'last_version_check';
   static const String _dismissedVersionKey = 'dismissed_version';
-  
+
   /// 检查是否有新版本
   static Future<VersionInfo?> checkForUpdate() async {
     try {
-      // 获取当前版本
       final packageInfo = await PackageInfo.fromPlatform();
       final currentVersion = packageInfo.version;
-      
-      // 从 GitHub API 获取最新 Release 信息
+
       final response = await http.get(
         Uri.parse(githubApiUrl),
         headers: {
           'Accept': 'application/vnd.github.v3+json',
         },
       ).timeout(const Duration(seconds: 10));
-      
+
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         final tagName = data['tag_name'] as String;
         final latestVersion = tagName.startsWith('v') ? tagName.substring(1) : tagName;
         final releaseNotes = data['body'] as String? ?? '';
-        
-        // 比较版本号
+
+        // 解析 Release 附件（name + 下载链接）
+        final List<ReleaseAsset> assets = [];
+        final rawAssets = data['assets'] as List<dynamic>? ?? [];
+        for (final a in rawAssets) {
+          if (a is Map<String, dynamic>) {
+            assets.add(ReleaseAsset(
+              name: a['name'] as String? ?? '',
+              downloadUrl: a['browser_download_url'] as String? ?? '',
+              size: (a['size'] as num?)?.toInt() ?? 0,
+            ));
+          }
+        }
+
         if (_isNewerVersion(currentVersion, latestVersion)) {
           return VersionInfo(
             currentVersion: currentVersion,
             latestVersion: latestVersion,
             releaseNotes: releaseNotes,
+            assets: assets,
           );
         }
       }
-      
+
       return null;
     } catch (e) {
       print('检查版本更新失败: $e');
       return null;
     }
   }
-  
+
   /// 获取 GitHub Release 页面 URL
   static String getReleaseUrl(String version) {
     return '$githubRepoUrl/releases/tag/v$version';
   }
-  
+
+  /// 根据当前平台与架构，从 Release 附件中选择最合适的安装包
+  static ReleaseAsset? pickAsset(VersionInfo info, {bool arm64 = true}) {
+    if (info.assets.isEmpty) return null;
+    String keyword;
+    if (Platform.isAndroid) {
+      keyword = arm64 ? 'armv8.apk' : 'armv7a.apk';
+    } else if (Platform.isWindows) {
+      keyword = 'windows-x64-portable.zip';
+    } else if (Platform.isMacOS) {
+      keyword = arm64 ? 'macos-arm64.dmg' : 'macos-x86_64.dmg';
+    } else {
+      return null;
+    }
+    // 精确匹配优先，退化到包含匹配
+    for (final asset in info.assets) {
+      if (asset.name.endsWith(keyword)) return asset;
+    }
+    for (final asset in info.assets) {
+      if (asset.name.contains(keyword.replaceAll('.apk', '').replaceAll('.zip', '').replaceAll('.dmg', ''))) {
+        return asset;
+      }
+    }
+    return null;
+  }
+
+  /// 下载安装包到下载目录，返回本地文件路径。
+  /// [onProgress] 回调进度 0.0~1.0。
+  static Future<String> downloadAsset(
+    ReleaseAsset asset, {
+    void Function(double progress)? onProgress,
+  }) async {
+    Directory dir;
+    try {
+      dir = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
+    } catch (_) {
+      dir = await getApplicationDocumentsDirectory();
+    }
+    final savePath = '${dir.path}${Platform.pathSeparator}${asset.name}';
+    final dio = Dio();
+    await dio.download(
+      asset.downloadUrl,
+      savePath,
+      onReceiveProgress: (received, total) {
+        if (total > 0) {
+          onProgress?.call(received / total);
+        }
+      },
+      options: Options(
+        headers: {'Accept': 'application/octet-stream'},
+        followRedirects: true,
+        validateStatus: (status) => status != null && status < 400,
+      ),
+    );
+    return savePath;
+  }
+
+  /// 打开/安装已下载的安装包。
+  /// Android：拉起 APK 安装器；桌面：在系统文件管理器中打开所在目录。
+  static Future<OpenResult> openInstaller(String filePath) async {
+    return OpenFilex.open(filePath);
+  }
+
   /// 比较版本号，判断是否有新版本
   static bool _isNewerVersion(String current, String latest) {
     final currentParts = current.split('.').map(int.parse).toList();
     final latestParts = latest.split('.').map(int.parse).toList();
-    
+
     for (int i = 0; i < 3; i++) {
       final currentPart = i < currentParts.length ? currentParts[i] : 0;
       final latestPart = i < latestParts.length ? latestParts[i] : 0;
-      
+
       if (latestPart > currentPart) return true;
       if (latestPart < currentPart) return false;
     }
-    
+
     return false;
   }
-  
+
   /// 检查是否应该显示更新提示（避免频繁提示）
   static Future<bool> shouldShowUpdatePrompt(String version) async {
     final prefs = await SharedPreferences.getInstance();
-    
-    // 检查用户是否已忽略此版本
+
     final dismissedVersion = prefs.getString(_dismissedVersionKey);
     if (dismissedVersion == version) {
       return false;
     }
-    
-    // 检查上次检查时间（每天最多提示一次）
+
     final lastCheck = prefs.getInt(_lastCheckKey) ?? 0;
     final now = DateTime.now().millisecondsSinceEpoch;
     final dayInMs = 24 * 60 * 60 * 1000;
-    
+
     if (now - lastCheck < dayInMs) {
       return false;
     }
-    
-    // 更新最后检查时间
+
     await prefs.setInt(_lastCheckKey, now);
     return true;
   }
-  
+
   /// 标记用户已忽略某个版本
   static Future<void> dismissVersion(String version) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_dismissedVersionKey, version);
   }
-  
+
   /// 清除忽略记录（用于测试或重置）
   static Future<void> clearDismissedVersion() async {
     final prefs = await SharedPreferences.getInstance();
@@ -105,14 +179,28 @@ class VersionService {
   }
 }
 
+class ReleaseAsset {
+  final String name;
+  final String downloadUrl;
+  final int size;
+
+  ReleaseAsset({
+    required this.name,
+    required this.downloadUrl,
+    required this.size,
+  });
+}
+
 class VersionInfo {
   final String currentVersion;
   final String latestVersion;
   final String releaseNotes;
-  
+  final List<ReleaseAsset> assets;
+
   VersionInfo({
     required this.currentVersion,
     required this.latestVersion,
     required this.releaseNotes,
+    this.assets = const [],
   });
 }

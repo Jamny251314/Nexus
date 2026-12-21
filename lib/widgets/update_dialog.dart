@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,7 +7,7 @@ import '../services/version_service.dart';
 import '../services/theme_service.dart';
 import '../utils/font_utils.dart';
 
-class UpdateDialog extends StatelessWidget {
+class UpdateDialog extends StatefulWidget {
   final VersionInfo versionInfo;
 
   const UpdateDialog({
@@ -15,7 +16,90 @@ class UpdateDialog extends StatelessWidget {
   });
 
   @override
+  State<UpdateDialog> createState() => _UpdateDialogState();
+
+  /// 显示更新对话框
+  static Future<void> show(
+      BuildContext context, VersionInfo versionInfo) async {
+    return showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => UpdateDialog(versionInfo: versionInfo),
+    );
+  }
+}
+
+class _UpdateDialogState extends State<UpdateDialog> {
+  bool _downloading = false;
+  double _progress = 0.0;
+  String? _status;
+
+  Future<void> _startUpdate() async {
+    final asset = VersionService.pickAsset(widget.versionInfo);
+    if (!mounted) return;
+    if (asset == null) {
+      // 未找到匹配安装包：退回浏览器打开 Release 页面
+      await _openReleasePage();
+      return;
+    }
+
+    setState(() {
+      _downloading = true;
+      _progress = 0.0;
+      _status = '正在下载 ${asset.name}';
+    });
+
+    try {
+      final path = await VersionService.downloadAsset(
+        asset,
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() => _status = '下载完成，正在安装...');
+
+      final result = await VersionService.openInstaller(path);
+      if (!mounted) return;
+
+      if (Platform.isAndroid) {
+        // Android：拉起安装器后关闭弹窗（安装器接管）
+        if (result.type == ResultType.done) {
+          Navigator.of(context).pop();
+        } else {
+          setState(() {
+            _downloading = false;
+            _status = '无法自动安装，请手动打开下载的安装包';
+          });
+        }
+      } else {
+        // 桌面端：已在文件管理器中打开所在目录，提示用户手动安装
+        setState(() {
+          _downloading = false;
+          _status = '安装包已下载，请在打开的目录中手动完成安装';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _status = '下载失败：${e.toString()}';
+      });
+    }
+  }
+
+  Future<void> _openReleasePage() async {
+    final url = VersionService.getReleaseUrl(widget.versionInfo.latestVersion);
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final versionInfo = widget.versionInfo;
     return Consumer<ThemeService>(
       builder: (context, themeService, child) {
         return Dialog(
@@ -181,6 +265,39 @@ class UpdateDialog extends StatelessWidget {
                           ),
                         ),
                       ],
+
+                      // 下载进度
+                      if (_downloading) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          _status ?? '正在准备...',
+                          style: FontUtils.poppins(
+                            fontSize: 13,
+                            color: themeService.isDarkMode
+                                ? const Color(0xFFCCCCCC)
+                                : const Color(0xFF666666),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        LinearProgressIndicator(
+                          value: _progress > 0 ? _progress : null,
+                          backgroundColor: themeService.isDarkMode
+                              ? const Color(0xFF444444)
+                              : const Color(0xFFE0E0E0),
+                          color: const Color(0xFF27AE60),
+                          minHeight: 6,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${(_progress * 100).round()}%',
+                          style: FontUtils.poppins(
+                            fontSize: 12,
+                            color: themeService.isDarkMode
+                                ? const Color(0xFF999999)
+                                : const Color(0xFF888888),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -190,26 +307,24 @@ class UpdateDialog extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                   child: Column(
                     children: [
-                      // 主要操作按钮
+                      // 主要操作按钮：立即更新
                       SizedBox(
                         width: double.infinity,
                         height: 44,
                         child: ElevatedButton.icon(
-                          onPressed: () async {
-                            final url = VersionService.getReleaseUrl(
-                                versionInfo.latestVersion);
-                            final uri = Uri.parse(url);
-                            if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri,
-                                  mode: LaunchMode.externalApplication);
-                            }
-                            if (context.mounted) {
-                              Navigator.of(context).pop();
-                            }
-                          },
-                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                          onPressed: _downloading ? null : _startUpdate,
+                          icon: _downloading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.system_update_rounded, size: 18),
                           label: Text(
-                            '查看新版本',
+                            _downloading ? '更新中...' : '立即更新',
                             style: FontUtils.poppins(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -218,6 +333,7 @@ class UpdateDialog extends StatelessWidget {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF27AE60),
                             foregroundColor: Colors.white,
+                            disabledBackgroundColor: Colors.grey,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8),
@@ -307,16 +423,6 @@ class UpdateDialog extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  /// 显示更新对话框
-  static Future<void> show(
-      BuildContext context, VersionInfo versionInfo) async {
-    return showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => UpdateDialog(versionInfo: versionInfo),
     );
   }
 }
