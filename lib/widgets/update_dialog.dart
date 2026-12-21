@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:open_filex/open_filex.dart';
 import '../services/version_service.dart';
 import '../services/theme_service.dart';
 import '../utils/font_utils.dart';

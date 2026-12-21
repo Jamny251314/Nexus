@@ -18,6 +18,7 @@ import '../widgets/switch_loading_overlay.dart';
 import '../widgets/dlna_player.dart';
 import '../widgets/dlna_device_dialog.dart';
 import '../utils/device_utils.dart';
+import '../theme/nexus_theme.dart';
 import '../widgets/player_details_panel.dart';
 import '../widgets/player_episodes_panel.dart';
 import '../widgets/player_sources_panel.dart';
@@ -1287,7 +1288,6 @@ class _PlayerScreenState extends State<PlayerScreen>
             device: _dlnaDevice,
             onBackPressed: _onBackPressed,
             onNextEpisode: _onNextEpisode,
-            onPrevEpisode: _onPrevEpisode,
             onVideoCompleted: _onVideoCompleted,
             isLastEpisode: currentDetail != null &&
                 currentEpisodeIndex >= currentDetail!.episodes.length - 1,
@@ -3147,7 +3147,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         'assets/images/nexus_emblem.png',
                         width: 62,
                         height: 62,
-                        errorBuilder: (_, __, ___) => const Icon(
+                        errorBuilder: (_, __, ___) => Icon(
                           Icons.play_circle_filled,
                           color: NexusTheme.accent,
                           size: 62,
