@@ -6,89 +6,68 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'dlna_device_dialog.dart';
 import '../theme/nexus_theme.dart';
 import '../services/desktop_window_service.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-// SVG 图标常量（与 player_mobile_final.html 原型保持一致）
+/// 播放器图标：采用 Flutter 内置 Material Icons（主流视频 App 同款矢量图标）
+/// 系统字体图标在任意尺寸下均清晰，彻底避免自定义 SVG 变形/乱码问题。
 class _PlayerIcons {
-  static const String back =
-      '<svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>';
-  static const String play =
-      '<svg viewBox="0 0 24 24"><polygon points="5,3 19,12 5,21"/></svg>';
-  static const String pause =
-      '<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-  static const String prev =
-      '<svg viewBox="0 0 24 24"><polygon points="13,19 13,5 7,12"/></svg>';
-  static const String next =
-      '<svg viewBox="0 0 24 24"><polygon points="11,19 11,5 17,12"/></svg>';
-  static const String favorite =
-      '<svg viewBox="0 0 24 24"><path d="M20.84,4.61a5.5,5.5,0,0,0-7.78,0L12,5.65l-1.06-1.04A5.5,5.5,0,0,0,3.16,4.61a5.52,5.52,0,0,0,0,7.78l9,8.83,9-8.83A5.52,5.52,0,0,0,20.84,4.61Z"/></svg>';
-  static const String lock =
-      '<svg viewBox="0 0 24 24"><path d="M18 9a3 3 0 0 0-3-3h-2a3 3 0 0 0-3 3v3H9a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-12a3 3 0 0 0-3-3z"/></svg>';
-  static const String lockOpen =
-      '<svg viewBox="0 0 24 24"><path d="M18 9a3 3 0 0 0-3-3H9a3 3 0 0 0-3 3v3H9a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-12a3 3 0 0 0-3-3z"/></svg>';
-  static const String fullscreen =
-      '<svg viewBox="0 0 24 24"><path d="M5 19H19V5M12 3L5 3v7l7-7M12 21l7-7v-7l-7 7"/></svg>';
-  static const String fullscreenExit =
-      '<svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM8 19l7-7-7-7"/></svg>';
-  static const String cast =
-      '<svg viewBox="0 0 24 24"><path d="M1 21h10V11H1zM21 3H3v18h18V3z"/></svg>';
-  static const String volumeOff =
-      '<svg viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v-2.21c2.89.86 5 3.54 5 6.74s-2.11 5.88-5 6.74v2.21c2.48-.74 4.5-2.26 4.5-4.55zM3.5 18c0 .83-.17 1.64-.31 2.41v-4.81c.14-.77.31-1.58.31-2.41s-.17-1.64-.31-2.41v-4.39c0-2.01-.7-3.84-1.8-5.19v-1.95c2.04-.91 3.99-2.11 5.99-3.23V4.5c-2.66-.97-5.48-.54-7.84 2.28v8.91C1.96 15.28 2.47 16.48 3.5 18z"/></svg>';
-  static const String volumeDown =
-      '<svg viewBox="0 0 24 24"><path d="M3.5 18c0 .83-.17 1.64-.31 2.41v-4.81c.14-.77.31-1.58.31-2.41s-.17-1.64-.31-2.41v-4.39c0-2.01-.7-3.84-1.8-5.19v-1.95c2.04-.91 3.99-2.11 5.99-3.23V4.5c-2.66-.97-5.48-.54-7.84 2.28v8.91C1.96 15.28 2.47 16.48 3.5 18zM5 14c1.11-.93 2-2.19 2-3.64s-.89-2.71-2-3.64V14zM15.54 5.01c-.46-.04-.91-.07-1.37-.07C9.76 4.94 7 7.69 7 12.5s2.76 7.56 6.17 7.56c.46 0 .91-.03 1.37-.07.46-1.59.7-3.26.7-4.99s-.24-3.4-.7-4.99z"/></svg>';
-  static const String volumeUp =
-      '<svg viewBox="0 0 24 24"><path d="M3.5 18c0 .83-.17 1.64-.31 2.41v-4.81c.14-.77.31-1.58.31-2.41s-.17-1.64-.31-2.41v-4.39c0-2.01-.7-3.84-1.8-5.19v-1.95c2.04-.91 3.99-2.11 5.99-3.23V4.5c-2.66-.97-5.48-.54-7.84 2.28v8.91C1.96 15.28 2.47 16.48 3.5 18zM5 14c1.11-.93 2-2.19 2-3.64s-.89-2.71-2-3.64V14zM15.54 19.01c-.46 1.59-.7 3.26-.7 4.99s.24 3.4.7 4.99c.46.04.91.07 1.37.07C12.24 19.56 9.5 16.81 9.5 13s2.76-6.56 6.17-6.56c.46 0 .91.03 1.37.07.46 1.73.7 3.4.7 4.99z"/></svg>';
-  static const String brightness =
-      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 7v2M12 15v2M7 12h2M15 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
-  static const String more =
-      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>';
-  static const String pip =
-      '<svg viewBox="0 0 24 24"><path d="M5 7c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h2v-2H5V9zM19 21c-1.1 0-2-.9-2-2v-2h2v2h2V9h-2V7h2V5c0-1.1-.9-2-2-2h-2v2h2zM9 14c0 .55-.45 1-1 1H4c-.55 0-1-.45-1-1s.45-1 1-1h4c.55 0 1 .45 1 1s-.45 1-1 1M19 14c0 .55-.45 1-1 1h-4c-.55 0-1-.45-1-1s.45-1 1-1h4c.55 0 1 .45 1 1s-.45 1-1 1"/></svg>';
-  static const String skipEnd =
-      '<svg viewBox="0 0 24 24"><path d="M13 3L1 12l12 9V3z"/></svg>';
-  static const String skipStart =
-      '<svg viewBox="0 0 24 24"><path d="M11 21L23 12l-12-9v18z"/></svg>';
-  static const String clear =
-      '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 0 9 9m9-9a9 9 0 0 0-9-9"/><path d="M12 3a9 9 0 0 1 9 9m9-9a9 9 0 0 1-9 9"/></svg>';
+  static const IconData back = Icons.arrow_back_rounded;
+  static const IconData play = Icons.play_arrow_rounded;
+  static const IconData pause = Icons.pause_rounded;
+  static const IconData prev = Icons.skip_previous_rounded;
+  static const IconData next = Icons.skip_next_rounded;
+  static const IconData favorite = Icons.favorite_border_rounded;
+  static const IconData lock = Icons.lock_rounded;
+  static const IconData lockOpen = Icons.lock_open_rounded;
+  static const IconData fullscreen = Icons.fullscreen_rounded;
+  static const IconData fullscreenExit = Icons.fullscreen_exit_rounded;
+  static const IconData cast = Icons.cast_rounded;
+  static const IconData volumeOff = Icons.volume_off_rounded;
+  static const IconData volumeDown = Icons.volume_down_rounded;
+  static const IconData volumeUp = Icons.volume_up_rounded;
+  static const IconData brightness = Icons.brightness_6_rounded;
+  static const IconData more = Icons.more_horiz_rounded;
+  static const IconData pip = Icons.picture_in_picture_alt_rounded;
+  static const IconData skipEnd = Icons.fast_forward_rounded;
+  static const IconData skipStart = Icons.fast_rewind_rounded;
+  static const IconData clear = Icons.delete_outline_rounded;
 }
 
-class _SvgIcon extends StatelessWidget {
-  final String svgString;
+/// 通用图标组件：统一尺寸与着色，内部使用 Material Icons 字体图标
+class _NexusIcon extends StatelessWidget {
+  final IconData iconData;
   final double size;
   final Color color;
 
-  const _SvgIcon({
-    required this.svgString,
+  const _NexusIcon({
+    required this.iconData,
     this.size = 18,
     this.color = Colors.white,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SvgPicture.string(
-      svgString,
-      width: size,
-      height: size,
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-    );
+    return Icon(iconData, size: size, color: color);
   }
 }
 
-/// 动态图标：根据状态返回 SVG 字符串
+/// 动态图标：根据状态返回 Material Icons 图标数据
 class _PlayerIcon {
-  static String volume(double level) {
+  static IconData volume(double level) {
     if (level == 0) return _PlayerIcons.volumeOff;
     if (level < 50) return _PlayerIcons.volumeDown;
     return _PlayerIcons.volumeUp;
   }
 
-  static String fullscreen(bool isFs) => isFs ? _PlayerIcons.fullscreenExit : _PlayerIcons.fullscreen;
+  static IconData fullscreen(bool isFs) =>
+      isFs ? _PlayerIcons.fullscreenExit : _PlayerIcons.fullscreen;
 
-  static String lock(bool isLocked) => isLocked ? _PlayerIcons.lock : _PlayerIcons.lockOpen;
+  static IconData lock(bool isLocked) =>
+      isLocked ? _PlayerIcons.lock : _PlayerIcons.lockOpen;
 
-  static String pause(bool isPlaying) => isPlaying ? _PlayerIcons.pause : _PlayerIcons.play;
+  static IconData pause(bool isPlaying) =>
+      isPlaying ? _PlayerIcons.pause : _PlayerIcons.play;
 
-  static String speedIcon() => _PlayerIcons.more;
+  static IconData speedIcon() => _PlayerIcons.more;
 }
 
 // 带 hover 效果的按钮组件
@@ -691,34 +670,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   Widget build(BuildContext context) {
     // 如果正在加载视频，只显示加载界面
     if (widget.isLoadingVideo) {
-      return Container(
-        color: const Color(0xB3000000),
-        child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-            decoration: NexusTheme.glassCard(radius: NexusTheme.radiusLg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 38,
-                  height: 38,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(NexusTheme.accent),
-                    backgroundColor: Colors.white24,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  '正在加载',
-                  style: TextStyle(color: Colors.white, fontSize: 14, letterSpacing: 1.2),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+      return const _NexusLoadingView();
     }
 
     // 使用网页全屏或真全屏的样式
@@ -850,8 +802,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                         widget.onBackPressed?.call();
                       }
                     },
-                    child: _SvgIcon(
-                      svgString: _PlayerIcons.back,
+                    child: _NexusIcon(
+                      iconData: _PlayerIcons.back,
                       color: Colors.white,
                       size: effectiveFullscreen ? 24 : 20,
                     ),
@@ -881,8 +833,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                           },
                           child: Tooltip(
                             message: '片头/片尾设置',
-                            child: _SvgIcon(
-                              svgString: _PlayerIcons.skipEnd,
+                            child: _NexusIcon(
+                              iconData: _PlayerIcons.skipEnd,
                               color: Colors.white,
                               size: effectiveFullscreen ? 22 : 18,
                             ),
@@ -895,8 +847,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                           onTap: _toggleAlwaysOnTop,
                           child: Tooltip(
                             message: _alwaysOnTop ? '取消窗口置顶' : '窗口置顶',
-                            child: _SvgIcon(
-                              svgString: _alwaysOnTop ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
+                            child: _NexusIcon(
+                              iconData: _alwaysOnTop ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
                               color: _alwaysOnTop ? NexusTheme.accent : Colors.white,
                               size: effectiveFullscreen ? 22 : 18,
                             ),
@@ -908,8 +860,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                           _onUserInteraction();
                           await _showDLNADialog();
                         },
-                        child: _SvgIcon(
-                          svgString: _PlayerIcons.cast,
+                        child: _NexusIcon(
+                          iconData: _PlayerIcons.cast,
                           color: Colors.white,
                           size: effectiveFullscreen ? 24 : 20,
                         ),
@@ -1017,8 +969,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 widget.player.play();
                               }
                             },
-                            child: _SvgIcon(
-                              svgString: _PlayerIcon.pause(widget.player.state.playing),
+                            child: _NexusIcon(
+                              iconData: _PlayerIcon.pause(widget.player.state.playing),
                               color: Colors.white,
                               size: effectiveFullscreen ? 28 : 24,
                             ),
@@ -1029,8 +981,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 _onUserInteraction();
                                 widget.onNextEpisode?.call();
                               },
-                              child: _SvgIcon(
-                                svgString: _PlayerIcons.next,
+                              child: _NexusIcon(
+                                iconData: _PlayerIcons.next,
                                 color: Colors.white,
                                 size: effectiveFullscreen ? 28 : 24,
                               ),
@@ -1087,8 +1039,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                             .withValues(alpha: 0.5),
                                       )
                                     : null,
-                                child: _SvgIcon(
-                                  svgString: _PlayerIcon.volume(widget.baseVolume),
+                                child: _NexusIcon(
+                                  iconData: _PlayerIcon.volume(widget.baseVolume),
                                   color: Colors.white,
                                   size: effectiveFullscreen ? 22 : 20,
                                 ),
@@ -1143,8 +1095,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 child: Stack(
                                   alignment: Alignment.center,
                                   children: [
-                                    _SvgIcon(
-                                      svgString: _PlayerIcons.more,
+                                    _NexusIcon(
+                                      iconData: _PlayerIcons.more,
                                       color: widget.volumeBoost > 1.0
                                           ? NexusTheme.accent
                                           : Colors.white,
@@ -1218,8 +1170,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                         color: Colors.grey.withValues(alpha: 0.5),
                                       )
                                     : null,
-                                child: _SvgIcon(
-                                  svgString: _PlayerIcons.more,
+                                child: _NexusIcon(
+                                  iconData: _PlayerIcons.more,
                                   color: Colors.white,
                                   size: effectiveFullscreen ? 22 : 20,
                                 ),
@@ -1233,8 +1185,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 _onUserInteraction();
                                 _toggleWebFullscreen();
                               },
-                              child: _SvgIcon(
-                                svgString: _isWebFullscreen
+                              child: _NexusIcon(
+                                iconData: _isWebFullscreen
                                     ? _PlayerIcons.fullscreenExit
                                     : _PlayerIcons.fullscreen,
                                 color: Colors.white,
@@ -1248,8 +1200,8 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                                 _onUserInteraction();
                                 _toggleFullscreen();
                               },
-                              child: _SvgIcon(
-                                svgString: _isFullscreen
+                              child: _NexusIcon(
+                                iconData: _isFullscreen
                                     ? _PlayerIcons.fullscreenExit
                                     : _PlayerIcons.fullscreen,
                                 color: Colors.white,
@@ -2040,8 +1992,8 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
             // 图标
             Padding(
               padding: const EdgeInsets.all(16),
-              child: _SvgIcon(
-                svgString: _PlayerIcon.pause(widget.isPlaying),
+              child: _NexusIcon(
+                iconData: _PlayerIcon.pause(widget.isPlaying),
                 size: widget.isFullscreen ? 64 : 48,
               ),
             ),
@@ -2051,3 +2003,107 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
     );
   }
 }
+
+/// Nexus 品牌加载动画：旋转渐变环 + 呼吸徽标 + 品牌文字
+class _NexusLoadingView extends StatefulWidget {
+  const _NexusLoadingView();
+
+  @override
+  State<_NexusLoadingView> createState() => _NexusLoadingViewState();
+}
+
+class _NexusLoadingViewState extends State<_NexusLoadingView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xB3000000),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                // 旋转的品牌渐变进度环
+                RotationTransition(
+                  turns: _controller,
+                  child: SizedBox(
+                    width: 92,
+                    height: 92,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(NexusTheme.accent),
+                      backgroundColor:
+                          NexusTheme.primary.withValues(alpha: 0.18),
+                    ),
+                  ),
+                ),
+                // 中心品牌徽标（脉冲呼吸）
+                ScaleTransition(
+                  scale: Tween<double>(begin: 0.92, end: 1.08).animate(
+                    CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+                  ),
+                  child: Image.asset(
+                    'assets/images/nexus_emblem.png',
+                    width: 52,
+                    height: 52,
+                    errorBuilder: (_, __, ___) => Icon(
+                      Icons.play_circle_filled,
+                      color: NexusTheme.accent,
+                      size: 52,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            // NEXUS 品牌文字（品牌渐变）
+            ShaderMask(
+              shaderCallback: (bounds) =>
+                  NexusTheme.brandGradient.createShader(bounds),
+              child: const Text(
+                'NEXUS',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 5,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            // 动态省略号
+            AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final dots = '.' * ((_controller.value * 4).floor() % 4);
+                return Text(
+                  '正在加载$dots',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    letterSpacing: 1,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
