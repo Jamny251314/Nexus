@@ -1377,11 +1377,10 @@ child: _SvgIcon(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                _currentBrightness < 0.5
+              _SvgIcon(
+                svgString: _currentBrightness < 0.5
                     ? _PlayerIcons.brightness_low
                     : _PlayerIcons.brightness_high,
-                color: Colors.white,
                 size: 24,
               ),
               const SizedBox(height: 8),
