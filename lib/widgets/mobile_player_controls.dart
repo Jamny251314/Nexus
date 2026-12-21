@@ -57,6 +57,21 @@ class _PlayerIcons {
       '<svg viewBox="0 0 24 24"><path d="M5 7c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h2v-2H5V9zM19 21c-1.1 0-2-.9-2-2v-2h2v2h2V9h-2V7h2V5c0-1.1-.9-2-2-2h-2v2h2zM9 14c0 .55-.45 1-1 1H4c-.55 0-1-.45-1-1s.45-1 1-1h4c.55 0 1 .45 1 1s-.45 1-1 1M19 14c0 .55-.45 1-1 1h-4c-.55 0-1-.45-1-1s.45-1 1 1h4c.55 0 1 .45 1 1s-.45 1-1 1"/></svg>';
   // 倍速/倍数
   static const String speed2x = '<svg viewBox="0 0 24 24"><path d="M5 3 8 8l-3 5"/></svg>';
+  // 电池
+  static const String battery =
+      '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/></svg>';
+  // 亮度（低/高）
+  static const String brightness_low =
+      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 7v2M12 15v2M7 12h2M15 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41"/></svg>';
+  static const String brightness_high =
+      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+  // 音量（静音/小/大）
+  static const String volume_off =
+      '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/></svg>';
+  static const String volume_down =
+      '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7"/></svg>';
+  static const String volume_up =
+      '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
 }
 
 class _SvgIcon extends StatelessWidget {
@@ -934,11 +949,6 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
     if (_batteryLevel < 0) return const SizedBox(width: 28);
     final isCharging = _batteryState == BatteryState.charging ||
         _batteryState == BatteryState.full;
-    final icon = isCharging
-        ? _PlayerIcons.lock
-        : _batteryLevel <= 20
-            ? _PlayerIcons.lock
-            : _PlayerIcons.lock;
     final color = (_batteryLevel <= 20 && !isCharging)
         ? NexusTheme.accent
         : Colors.white;
@@ -954,7 +964,11 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
           ),
         ),
         const SizedBox(width: 3),
-        Icon(icon, color: color, size: 18),
+        _SvgIcon(
+          svgString: _PlayerIcons.battery,
+          size: 18,
+          color: color,
+        ),
       ],
     );
   }
@@ -1428,13 +1442,12 @@ child: _SvgIcon(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  _currentVolume == 0
-                      ? Icons.volume_off
+                _SvgIcon(
+                  svgString: _currentVolume == 0
+                      ? _PlayerIcons.volume_off
                       : _currentVolume < 0.5
-                          ? Icons.volume_down
-                          : Icons.volume_up,
-                  color: Colors.white,
+                          ? _PlayerIcons.volume_down
+                          : _PlayerIcons.volume_up,
                   size: 24,
                 ),
                 const SizedBox(height: 8),

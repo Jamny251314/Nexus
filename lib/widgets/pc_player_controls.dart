@@ -91,48 +91,6 @@ class _PlayerIcon {
   static String speedIcon() => _PlayerIcons.more;
 }
 
-  final Widget child;
-  final VoidCallback onTap;
-  final EdgeInsets padding;
-
-  const HoverButton({
-    super.key,
-    required this.child,
-    required this.onTap,
-    this.padding = const EdgeInsets.all(8),
-  });
-
-  @override
-  State<HoverButton> createState() => _HoverButtonState();
-}
-
-class _HoverButtonState extends State<HoverButton> {
-  bool _isHovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovering = true),
-      onExit: (_) => setState(() => _isHovering = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: widget.padding,
-          decoration: NexusTheme.glassCircle(hovered: _isHovering),
-          child: AnimatedScale(
-            scale: _isHovering ? 1.08 : 1.0,
-            duration: const Duration(milliseconds: 150),
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // 带 hover 效果的按钮组件
 class HoverButton extends StatefulWidget {
   final Widget child;
@@ -929,6 +887,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
                               size: effectiveFullscreen ? 22 : 18,
                             ),
                           ),
+                        ),
                       // 窗口置顶：方便边看视频边操作其它窗口
                       if (DesktopWindowService.isSupported)
                         HoverButton(
