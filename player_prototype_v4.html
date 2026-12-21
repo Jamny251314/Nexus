@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nexus 播放器界面原型 v4</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --primary: #5B8CFF;
+    --primary-dark: #3A5FD9;
+    --accent: #22D3EE;
+    --surface-dark: #0E1016;
+    --surface-elevated: #171A23;
+    --text-primary: #FFFFFF;
+    --text-secondary: #A5B1C1;
+    --text-muted: #6B7280;
+    --success: #22C55E;
+    --error: #EF4444;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+  }
+
+  html, body {
+    width: 100vw; height: 100vh;
+    background: #0E1016;
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    overflow: hidden;
+  }
+
+  /* ================= 顶部设备切换 ================= */
+  .device-picker {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 1000;
+    display: flex; gap: 8px;
+    background: rgba(255,255,255,0.06);
+    backdrop-filter: blur(12px);
+    padding: 6px; border-radius: 20px;
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+
+  .device-tab {
+    padding: 8px 20px; border-radius: 16px;
+    font-size: 13px; font-weight: 500;
+    color: var(--text-secondary);
+    background: transparent; border: 1px solid transparent;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .device-tab:hover { color: var(--text-primary); background: rgba(255,255,255,0.05); }
+  .device-tab.active {
+    background: var(--primary);
+    color: white; border-color: var(--primary);
+    box-shadow: 0 0 16px rgba(91,140,255,0.4);
+  }
+
+  /* ================= 预览容器 ================= */
+  .preview-stage {
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    padding: 40px; overflow: hidden;
+  }
+  .preview-stage.hidden { display: none !important; }
+
+  /* ================= 通用图标按钮 ================= */
+  .icon-btn {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: white;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+    transition: all 0.15s;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .icon-btn:hover {
+    background: rgba(255,255,255,0.2);
+    border-color: var(--primary);
+    transform: scale(1.05);
+  }
+  .icon-btn:active {
+    transform: scale(0.95);
+    background: var(--primary);
+    border-color: var(--primary);
+  }
+  .icon-btn.active {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: rgba(34,211,238,0.15);
+  }
+
+  /* ================= 桌面端 ================= */
+  .desktop-wrap {
+    width: 1000px; height: 560px;
+    background: var(--surface-dark);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 80px rgba(0,0,0,0.7);
+    position: relative; overflow: hidden;
+  }
+
+  .desktop-video {
+    width: 100%; height: 100%;
+    background: #000; position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .desktop-placeholder {
+    width: 100%; height: 100%;
+    background: radial-gradient(circle at center, #1a1a2e 0%, #000000 70%);
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+  }
+  .desktop-placeholder img {
+    width: 70%; max-width: 420px; border-radius: var(--radius-lg);
+    box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+    filter: grayscale(0.3);
+  }
+
+  /* 控制层 */
+  .desktop-controls {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 16px; pointer-events: none;
+  }
+
+  .desktop-top-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: auto;
+  }
+  .desktop-top-group {
+    display: flex; gap: 8px; align-items: center;
+  }
+
+  /* 中央播放按钮 */
+  .center-play {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 80px; height: 80px; border-radius: 50%;
+    background: rgba(0,0,0,0.55);
+    border: 1.5px solid rgba(255,255,255,0.35);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; z-index: 10; pointer-events: auto;
+    transition: all 0.15s;
+  }
+  .center-play:hover {
+    background: rgba(0,0,0,0.75);
+    border-color: var(--primary);
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  .center-play:active { transform: translate(-50%, -50%) scale(0.92); }
+  .play-icon {
+    width: 0; height: 0; border-style: solid;
+    border-width: 14px 0 14px 22px;
+    border-color: transparent transparent transparent white;
+    margin-left: 3px;
+  }
+
+  /* 底部控制栏 */
+  .desktop-bottom-bar {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 16px;
+    background: linear-gradient(to top, rgba(14,16,22,0.92), transparent);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .desktop-play-pause {
+    width: 46px; height: 46px; border-radius: 50%;
+    background: var(--primary); border: none; color: white;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 20px; flex-shrink: 0;
+    box-shadow: 0 0 24px rgba(91,140,255,0.45);
+  }
+  .desktop-play-pause:hover { background: var(--primary-dark); transform: scale(1.05); }
+  .desktop-play-pause:active { transform: scale(0.95); }
+
+  .desktop-volume-wrap {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .desktop-vol-slider {
+    width: 4px; height: 100px; background: rgba(255,255,255,0.2);
+    border-radius: 2px; position: relative; cursor: pointer; flex-shrink: 0;
+  }
+  .desktop-vol-fill {
+    position: absolute; bottom: 0; width: 100%; height: 80%;
+    background: var(--success); border-radius: 2px;
+  }
+  .desktop-vol-pct {
+    font-size: 12px; color: var(--text-secondary);
+    font-weight: 500; white-space: nowrap;
+  }
+
+  .desktop-boost {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: linear-gradient(135deg, #8B7BFF, var(--primary));
+    border: none; color: white;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 18px; flex-shrink: 0;
+    box-shadow: 0 0 18px rgba(139,123,255,0.4);
+    position: relative;
+  }
+  .desktop-boost::after {
+    content: '2.0x'; position: absolute; bottom: -5px; right: -5px;
+    width: 14px; height: 14px; background: #8B7BFF;
+    color: white; border-radius: 50%; font-size: 9px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid var(--surface-dark);
+  }
+
+  .desktop-progress {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px;
+  }
+  .desktop-progress-track {
+    height: 6px; background: rgba(255,255,255,0.15);
+    border-radius: 3px; cursor: pointer; position: relative; overflow: hidden;
+  }
+  .desktop-progress-track:hover { height: 8px; background: rgba(255,255,255,0.25); }
+  .desktop-progress-played {
+    position: absolute; left: 0; top: 0; height: 100%;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    border-radius: 3px; width: 35%;
+    box-shadow: 0 0 10px rgba(91,140,255,0.5);
+  }
+  .desktop-progress-buffered {
+    position: absolute; left: 0; top: 0; height: 100%;
+    background: rgba(255,255,255,0.08);
+    border-radius: 3px; width: 45%;
+  }
+  .desktop-progress-thumb {
+    position: absolute; right: 0; top: 50%;
+    transform: translate(8px, -50%);
+    width: 14px; height: 14px; background: white;
+    border: 2px solid var(--primary);
+    border-radius: 50%; box-shadow: 0 0 12px rgba(91,140,255,0.6);
+    opacity: 0; transition: opacity 0.15s;
+  }
+  .desktop-progress-track:hover .desktop-progress-thumb { opacity: 1; }
+  .desktop-progress-times {
+    display: flex; justify-content: space-between;
+    font-size: 12px; color: var(--text-muted);
+  }
+
+  .desktop-right {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+
+  /* 桌面底部信息面板 */
+  .desktop-info {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    height: 400px;
+    background: linear-gradient(to top, var(--surface-dark), transparent);
+    backdrop-filter: blur(28px);
+    border-top: 1px solid rgba(255,255,255,0.06);
+    padding: 28px 36px;
+    overflow-y: auto;
+  }
+  .desktop-info::-webkit-scrollbar { width: 6px; }
+  .desktop-info::-webkit-scrollbar-track { background: transparent; }
+  .desktop-info::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 3px;
+  }
+
+  .desktop-title-row {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 12px;
+  }
+  .desktop-title {
+    font-size: 24px; font-weight: 700; line-height: 1.3;
+    color: var(--text-primary); max-width: 640px;
+  }
+  .desktop-fav {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--text-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 0.15s; flex-shrink: 0;
+  }
+  .desktop-fav:hover { background: rgba(255,255,255,0.15); color: var(--error); }
+  .desktop-fav:active { transform: scale(0.95); }
+  .desktop-fav.favorited { color: var(--error); background: rgba(239,68,68,0.15); border-color: var(--error); }
+
+  .desktop-meta {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 13px; color: var(--text-secondary);
+    flex-wrap: wrap; margin-bottom: 20px;
+  }
+  .desktop-divider { width: 4px; height: 4px; background: var(--text-muted); border-radius: 50%; }
+  .desktop-source-badge {
+    padding: 3px 10px; background: rgba(91,140,255,0.1);
+    border: 1px solid rgba(91,140,255,0.3);
+    border-radius: 12px; color: var(--primary);
+    font-size: 12px; font-weight: 500;
+  }
+  .desktop-category-tag { color: var(--success); font-weight: 500; }
+  .desktop-desc {
+    font-size: 14px; color: var(--text-secondary);
+    line-height: 1.7; max-height: 72px; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    margin-bottom: 24px;
+  }
+
+  .desktop-section {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 15px; font-weight: 600; color: var(--text-primary);
+    margin-bottom: 12px;
+  }
+  .desktop-section .dot {
+    width: 5px; height: 5px; background: var(--accent);
+    border-radius: 50%; box-shadow: 0 0 6px var(--accent);
+  }
+
+  /* 选集 */
+  .desktop-episodes {
+    display: flex; gap: 10px; overflow-x: auto;
+    padding-bottom: 12px; scrollbar-width: thin;
+    margin-bottom: 16px;
+  }
+  .desktop-episodes::-webkit-scrollbar { height: 5px; }
+  .desktop-episodes::-webkit-scrollbar-track { background: transparent; }
+  .desktop-episodes::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 3px;
+  }
+  .desktop-ep-card {
+    width: 110px; height: 78px; flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(6px);
+    position: relative; overflow: hidden;
+    cursor: pointer; transition: all 0.15s;
+    display: flex; flex-direction: column;
+  }
+  .desktop-ep-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+  }
+  .desktop-ep-card.current {
+    border-color: var(--success);
+    background: linear-gradient(135deg, rgba(34,197,94,0.12), rgba(34,197,94,0.04));
+  }
+  .desktop-ep-num {
+    position: absolute; top: 7px; left: 7px;
+    width: 16px; height: 16px; border-radius: 4px;
+    background: rgba(0,0,0,0.4); font-size: 9px; font-weight: 700;
+    color: var(--success); display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .desktop-ep-card.current .desktop-ep-num { color: var(--text-primary); background: var(--success); }
+  .desktop-ep-title {
+    position: absolute; bottom: 8px; left: 7px; right: 7px;
+    font-size: 11px; font-weight: 500; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+  .desktop-ep-card.current .desktop-ep-title { color: var(--success); font-weight: 600; }
+  .desktop-ep-progress {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    height: 3px; background: rgba(255,255,255,0.1); overflow: hidden;
+  }
+  .desktop-ep-fill {
+    height: 100%; background: var(--success);
+    width: 40%; border-radius: 0 3px 3px 0;
+  }
+
+  /* 换源 */
+  .desktop-sources {
+    display: flex; gap: 10px; overflow-x: auto;
+    padding-bottom: 12px; scrollbar-width: thin;
+    margin-bottom: 16px;
+  }
+  .desktop-sources::-webkit-scrollbar { height: 5px; }
+  .desktop-sources::-webkit-scrollbar-track { background: transparent; }
+  .desktop-sources::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 3px;
+  }
+  .desktop-src-card {
+    width: 110px; height: 78px; flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(6px);
+    position: relative; overflow: hidden;
+    cursor: pointer; transition: all 0.15s;
+    display: flex; flex-direction: column;
+  }
+  .desktop-src-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+  }
+  .desktop-src-card.current {
+    border-color: var(--success);
+    background: linear-gradient(135deg, rgba(34,197,94,0.12), rgba(34,197,94,0.04));
+  }
+  .desktop-src-name {
+    position: absolute; bottom: 10px; left: 7px; right: 7px;
+    font-size: 11px; font-weight: 600; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+  .desktop-src-card.current .desktop-src-name { color: var(--success); }
+  .desktop-src-badge {
+    position: absolute; top: 7px; right: 7px;
+    font-size: 9px; font-weight: 600;
+    padding: 2px 6px; background: rgba(0,0,0,0.5);
+    backdrop-filter: blur(4px);
+    border-radius: 4px; border: 1px solid rgba(255,255,255,0.1);
+    color: var(--text-secondary);
+  }
+  .desktop-src-card.current .desktop-src-badge {
+    color: var(--success); border-color: var(--success);
+  }
+
+  /* 推荐 */
+  .desktop-recs {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+  }
+  .desktop-rec-card {
+    aspect-ratio: 9/16;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    overflow: hidden; cursor: pointer;
+    transition: all 0.15s; position: relative;
+    display: flex; flex-direction: column;
+  }
+  .desktop-rec-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+  }
+  .desktop-rec-cover {
+    width: 100%; height: 70%;
+    background: linear-gradient(135deg, #1a1a2e 0%, #0f0f1a 100%);
+    position: relative;
+  }
+  .desktop-rec-title {
+    padding: 6px 8px 7px;
+    font-size: 12px; font-weight: 500; color: var(--text-primary);
+    line-height: 1.3; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .desktop-rec-rating {
+    position: absolute; top: 6px; right: 6px;
+    font-size: 10px; font-weight: 700; color: #F59E0B;
+    background: rgba(0,0,0,0.5);
+    padding: 1px 5px; border-radius: 4px;
+  }
+
+  /* ================= 移动端 ================= */
+  .mobile-wrap {
+    width: 375px; height: 812px;
+    background: var(--surface-dark);
+    border-radius: 32px;
+    box-shadow: 0 24px 80px rgba(0,0,0,0.7);
+    position: relative; overflow: hidden;
+  }
+
+  .mobile-video {
+    width: 100%; height: 100%;
+    background: #000; position: relative;
+  }
+  .mobile-placeholder {
+    width: 100%; height: 100%;
+    background: radial-gradient(circle at center, #1a1a2e 0%, #000000 70%);
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+  }
+  .mobile-placeholder img {
+    width: 68%; max-width: 180px; border-radius: var(--radius-lg);
+    box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+    filter: grayscale(0.3);
+  }
+
+  .mobile-controls {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 12px; pointer-events: none;
+  }
+  .mobile-top-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: auto;
+  }
+  .mobile-center-play {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 68px; height: 68px; border-radius: 50%;
+    background: rgba(0,0,0,0.55);
+    border: 1.5px solid rgba(255,255,255,0.35);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; z-index: 10; pointer-events: auto;
+    transition: all 0.15s;
+  }
+  .mobile-center-play:hover {
+    background: rgba(0,0,0,0.75);
+    border-color: var(--primary);
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  .mobile-center-play:active { transform: translate(-50%, -50%) scale(0.92); }
+  .mobile-play-icon {
+    width: 0; height: 0; border-style: solid;
+    border-width: 12px 0 12px 19px;
+    border-color: transparent transparent transparent white;
+    margin-left: 3px;
+  }
+
+  .mobile-bottom-bar {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px;
+    background: linear-gradient(to top, rgba(14,16,22,0.92), transparent);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(255,255,255,0.06);
+  }
+  .mobile-play-pause {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: var(--primary); border: none; color: white;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 20px; flex-shrink: 0;
+    box-shadow: 0 0 24px rgba(91,140,255,0.45);
+  }
+  .mobile-play-pause:hover { background: var(--primary-dark); transform: scale(1.05); }
+  .mobile-play-pause:active { transform: scale(0.95); }
+
+  .mobile-volume-wrap {
+    display: flex; align-items: center; gap: 7px; flex-shrink: 0;
+  }
+  .mobile-vol-slider {
+    width: 3px; height: 88px; background: rgba(255,255,255,0.2);
+    border-radius: 2px; position: relative; cursor: pointer; flex-shrink: 0;
+  }
+  .mobile-vol-fill {
+    position: absolute; bottom: 0; width: 100%; height: 80%;
+    background: var(--success); border-radius: 2px;
+  }
+
+  .mobile-boost {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: linear-gradient(135deg, #8B7BFF, var(--primary));
+    border: none; color: white;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 17px; flex-shrink: 0;
+    box-shadow: 0 0 16px rgba(139,123,255,0.4);
+    position: relative;
+  }
+  .mobile-boost::after {
+    content: '2x'; position: absolute; bottom: -5px; right: -5px;
+    width: 13px; height: 13px; background: #8B7BFF;
+    color: white; border-radius: 50%; font-size: 8px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid var(--surface-dark);
+  }
+
+  .mobile-progress {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px;
+  }
+  .mobile-progress-track {
+    height: 5px; background: rgba(255,255,255,0.15);
+    border-radius: 3px; cursor: pointer; position: relative;
+  }
+  .mobile-progress-played {
+    position: absolute; left: 0; top: 0; height: 100%;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    border-radius: 3px; width: 35%;
+    box-shadow: 0 0 10px rgba(91,140,255,0.5);
+  }
+  .mobile-progress-times {
+    display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--text-muted);
+  }
+
+  .mobile-right {
+    display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+  }
+
+  /* 移动端底部信息面板 */
+  .mobile-info {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    height: 460px;
+    background: var(--surface-dark);
+    border-top: 1px solid rgba(255,255,255,0.08);
+    padding: 16px;
+    overflow-y: auto;
+    border-top-left-radius: 24px; border-top-right-radius: 24px;
+  }
+  .mobile-info::-webkit-scrollbar { width: 5px; }
+  .mobile-info::-webkit-scrollbar-track { background: transparent; }
+  .mobile-info::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 3px;
+  }
+  .sheet-handle {
+    width: 36px; height: 4px; background: rgba(255,255,255,0.2);
+    border-radius: 2px; margin: 0 auto 14px;
+  }
+  .mobile-title-row {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    margin-bottom: 10px;
+  }
+  .mobile-title {
+    font-size: 20px; font-weight: 700; line-height: 1.3;
+    color: var(--text-primary);
+  }
+  .mobile-fav {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--text-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 0.15s; flex-shrink: 0;
+  }
+  .mobile-fav:hover { background: rgba(255,255,255,0.15); color: var(--error); }
+  .mobile-fav:active { transform: scale(0.95); }
+  .mobile-fav.favorited { color: var(--error); background: rgba(239,68,68,0.15); border-color: var(--error); }
+
+  .mobile-meta {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12px; color: var(--text-secondary);
+    flex-wrap: wrap; margin-bottom: 16px;
+  }
+  .mobile-desc {
+    font-size: 13px; color: var(--text-secondary);
+    line-height: 1.6; max-height: 64px; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    margin-bottom: 16px;
+  }
+  .mobile-section {
+    font-size: 14px; font-weight: 600; color: var(--text-primary);
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px;
+  }
+  .mobile-section .dot {
+    width: 5px; height: 5px; background: var(--accent);
+    border-radius: 50%; box-shadow: 0 0 6px var(--accent);
+    margin-right: 8px;
+  }
+
+  .mobile-episodes {
+    display: flex; gap: 8px; overflow-x: auto;
+    padding-bottom: 10px; scrollbar-width: thin;
+    margin-bottom: 16px;
+  }
+  .mobile-episodes::-webkit-scrollbar { height: 4px; }
+  .mobile-episodes::-webkit-scrollbar-track { background: transparent; }
+  .mobile-episodes::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 2px;
+  }
+  .mobile-ep-card {
+    width: 90px; height: 68px; flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    position: relative; overflow: hidden;
+    cursor: pointer; transition: all 0.15s;
+    display: flex; flex-direction: column;
+  }
+  .mobile-ep-card:hover {
+    border-color: var(--primary);
+    transform: translateY(-2px);
+  }
+  .mobile-ep-card.current {
+    border-color: var(--success);
+    background: linear-gradient(135deg, rgba(34,197,94,0.12), rgba(34,197,94,0.04));
+  }
+  .mobile-ep-num {
+    position: absolute; top: 6px; left: 6px;
+    width: 16px; height: 16px; border-radius: 4px;
+    background: rgba(0,0,0,0.4); font-size: 9px; font-weight: 700;
+    color: var(--success); display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .mobile-ep-card.current .mobile-ep-num { color: var(--text-primary); background: var(--success); }
+  .mobile-ep-title {
+    position: absolute; bottom: 6px; left: 6px; right: 6px;
+    font-size: 11px; font-weight: 500; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+  .mobile-ep-card.current .mobile-ep-title { color: var(--success); font-weight: 600; }
+
+  .mobile-sources {
+    display: flex; gap: 8px; overflow-x: auto;
+    padding-bottom: 10px; scrollbar-width: thin;
+    margin-bottom: 16px;
+  }
+  .mobile-sources::-webkit-scrollbar { height: 4px; }
+  .mobile-sources::-webkit-scrollbar-track { background: transparent; }
+  .mobile-sources::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1); border-radius: 2px;
+  }
+  .mobile-src-card {
+    width: 90px; height: 68px; flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    position: relative; overflow: hidden;
+    cursor: pointer; transition: all 0.15s;
+    display: flex; flex-direction: column;
+  }
+  .mobile-src-card:hover { border-color: var(--primary); transform: translateY(-2px); }
+  .mobile-src-card.current {
+    border-color: var(--success);
+    background: linear-gradient(135deg, rgba(34,197,94,0.12), rgba(34,197,94,0.04));
+  }
+  .mobile-src-name {
+    position: absolute; bottom: 8px; left: 6px; right: 6px;
+    font-size: 11px; font-weight: 600; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+  .mobile-src-card.current .mobile-src-name { color: var(--success); }
+
+  .mobile-recs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  }
+  .mobile-rec-card {
+    aspect-ratio: 9/16;
+    border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    overflow: hidden; cursor: pointer;
+    transition: all 0.15s; position: relative;
+    display: flex; flex-direction: column;
+  }
+  .mobile-rec-card:hover {
+    border-color: var(--primary);
+    transform: translateY(-2px);
+  }
+  .mobile-rec-cover {
+    width: 100%; height: 70%;
+    background: linear-gradient(135deg, #1a1a2e 0%, #0f0f1a 100%);
+    position: relative;
+  }
+  .mobile-rec-title {
+    padding: 6px 7px 7px;
+    font-size: 11px; font-weight: 500; color: var(--text-primary);
+    line-height: 1.3; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .mobile-rec-rating {
+    position: absolute; top: 6px; right: 6px;
+    font-size: 9px; font-weight: 700; color: #F59E0B;
+    background: rgba(0,0,0,0.5);
+    padding: 1px 4px; border-radius: 4px;
+  }
+
+  /* ================= 加载与错误状态 ================= */
+  .state-overlay {
+    position: absolute; inset: 0;
+    background: rgba(14,16,22,0.92); backdrop-filter: blur(16px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 100; pointer-events: auto; text-align: center;
+    padding: 32px;
+  }
+  .spinner {
+    width: 56px; height: 56px;
+    border: 3px solid rgba(91,140,255,0.2);
+    border-top: 3px solid var(--primary);
+    border-radius: 50%; animation: spin 1s linear infinite;
+    margin-bottom: 18px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .state-text {
+    font-size: 15px; color: var(--text-secondary);
+    font-weight: 500; margin-bottom: 8px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:0.6} 50%{opacity:1} }
+  .state-bar {
+    width: 180px; height: 4px; background: rgba(255,255,255,0.1);
+    border-radius: 2px; overflow: hidden; margin-top: 14px;
+  }
+  .state-fill {
+    height: 100%; background: linear-gradient(90deg, var(--primary), var(--accent));
+    border-radius: 2px; width: 0; transition: width 0.3s;
+  }
+
+  .error-state .err-icon {
+    width: 88px; height: 88px;
+    background: linear-gradient(135deg, #F59E0B, #EF4444);
+    border-radius: 22px; display: flex; align-items: center; justify-content: center;
+    font-size: 44px; margin-bottom: 20px;
+    box-shadow: 0 0 32px rgba(239,68,68,0.3);
+  }
+  .error-state .err-title {
+    font-size: 20px; font-weight: 700; color: var(--text-primary);
+    margin-bottom: 14px;
+  }
+  .error-state .err-msg {
+    font-size: 14px; color: var(--error);
+    margin-bottom: 26px; max-width: 320px; line-height: 1.5;
+  }
+  .err-btn {
+    width: 150px; height: 44px; border-radius: 10px;
+    border: none; color: white; font-size: 15px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+    display: inline-flex; align-items: center; justify-content: center; margin: 0 auto;
+  }
+  .err-btn.primary {
+    background: var(--primary);
+    box-shadow: 0 0 18px rgba(91,140,255,0.4);
+  }
+  .err-btn.primary:hover { background: var(--primary-dark); transform: scale(1.02); }
+  .err-btn.primary:active { transform: scale(0.96); }
+  .err-btn.secondary {
+    background: rgba(255,255,255,0.1); color: var(--text-secondary);
+    margin-top: 10px;
+  }
+  .err-btn.secondary:hover {
+    background: rgba(255,255,255,0.2); color: var(--text-primary);
+  }
+  .err-btn.secondary:active { transform: scale(0.96); }
+</style>
+</head>
+<body>
+
+<div class="device-picker">
+  <button class="device-tab active" onclick="switchDevice('desktop', this)">💻 桌面端</button>
+  <button class="device-tab" onclick="switchDevice('mobile', this)">📱 移动端</button>
+</div>
+
+<div class="preview-stage" id="stageDesktop">
+  <div class="desktop-wrap">
+    <div class="desktop-video">
+      <div class="desktop-placeholder">
+        <img src="https://via.placeholder.com/800x450?text=Video+Preview" alt="Video Preview">
+      </div>
+      <div class="desktop-controls">
+        <div class="desktop-top-bar">
+          <button class="icon-btn">←</button>
+          <div class="desktop-top-group">
+            <button class="icon-btn skip-btn">⏭</button>
+            <button class="icon-btn pin-btn active">📌</button>
+            <button class="icon-btn cast-btn">📺</button>
+          </div>
+        </div>
+        <div class="center-play">
+          <div class="play-icon"></div>
+        </div>
+        <div class="desktop-bottom-bar">
+          <button class="desktop-play-pause">⏸</button>
+          <button class="icon-btn next-ep">⏭</button>
+          <div class="desktop-volume-wrap">
+            <button class="icon-btn vol-btn">🔊</button>
+            <div class="desktop-vol-slider"><div class="desktop-vol-fill" style="height:80%"></div></div>
+            <span class="desktop-vol-pct">100%</span>
+          </div>
+          <button class="desktop-boost">🔊</button>
+          <div class="desktop-progress">
+            <div class="desktop-progress-track">
+              <div class="desktop-progress-buffered"></div>
+              <div class="desktop-progress-played"></div>
+              <div class="desktop-progress-thumb"></div>
+            </div>
+            <div class="desktop-progress-times"><span>04:32</span><span>1:25:10</span></div>
+          </div>
+          <div class="desktop-right">
+            <button class="icon-btn">1.0x</button>
+            <button class="icon-btn">⛶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="desktop-info">
+      <div class="desktop-title-row">
+        <div class="desktop-title">流浪地球2 - The Wandering Earth 2</div>
+        <button class="desktop-fav favorited">❤</button>
+      </div>
+      <div class="desktop-meta">
+        <div class="desktop-source-badge">优酷源</div>
+        <div class="desktop-divider"></div><span>2023</span>
+        <div class="desktop-divider"></div><span class="desktop-category-tag">科幻 / 冒险 / 剧情</span>
+        <div class="desktop-divider"></div>
+        <span style="font-size:13px;color:var(--text-secondary);cursor:pointer;">详情 →</span>
+      </div>
+      <div class="desktop-desc">
+        太阳即将毁灭，人类在地表建造巨大的发动机，希望能带着地球寻找新家园。但太空中的旅程充满了未知与危机，年轻一代需要继承前辈的意志，继续推进漂流地球的伟大计划。
+      </div>
+      <div class="desktop-section">
+        <span class="dot"></span><span>选集</span>
+      </div>
+      <div class="desktop-episodes">
+        <div class="desktop-ep-card current">
+          <div class="desktop-ep-num">1</div>
+          <div class="desktop-ep-title">第1集</div>
+          <div class="desktop-ep-progress"><div class="desktop-ep-fill"></div></div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">2</div><div class="desktop-ep-title">第2集</div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">3</div><div class="desktop-ep-title">第3集</div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">4</div><div class="desktop-ep-title">第4集</div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">5</div><div class="desktop-ep-title">第5集</div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">6</div><div class="desktop-ep-title">第6集</div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">7</div><div class="desktop-ep-title">第7集</div>
+        </div>
+        <div class="desktop-ep-card">
+          <div class="desktop-ep-num">8</div><div class="desktop-ep-title">第8集</div>
+        </div>
+      </div>
+      <div class="desktop-section">
+        <span class="dot"></span><span>换源</span>
+      </div>
+      <div class="desktop-sources">
+        <div class="desktop-src-card current">
+          <div class="desktop-src-name">优酷源</div>
+          <div class="desktop-src-badge">1080P</div>
+        </div>
+        <div class="desktop-src-card">
+          <div class="desktop-src-name">腾讯源</div>
+          <div class="desktop-src-badge">720P</div>
+        </div>
+        <div class="desktop-src-card">
+          <div class="desktop-src-name">B站源</div>
+          <div class="desktop-src-badge">4K</div>
+        </div>
+        <div class="desktop-src-card">
+          <div class="desktop-src-name">M3U8源</div>
+          <div class="desktop-src-badge">1080P</div>
+        </div>
+        <div class="desktop-src-card">
+          <div class="desktop-src-name">本地源</div>
+          <div class="desktop-src-badge">1080P</div>
+        </div>
+      </div>
+      <div class="desktop-section">
+        <span class="dot"></span><span>相关推荐</span>
+      </div>
+      <div class="desktop-recs">
+        <div class="desktop-rec-card">
+          <div class="desktop-rec-cover"><div class="desktop-rec-rating">8.9</div></div>
+          <div class="desktop-rec-title">流浪地球 - The Wandering Earth</div>
+        </div>
+        <div class="desktop-rec-card">
+          <div class="desktop-rec-cover"><div class="desktop-rec-rating">8.5</div></div>
+          <div class="desktop-rec-title">三体 - Three-Body</div>
+        </div>
+        <div class="desktop-rec-card">
+          <div class="desktop-rec-cover"><div class="desktop-rec-rating">8.2</div></div>
+          <div class="desktop-rec-title">流浪地球2续篇</div>
+        </div>
+        <div class="desktop-rec-card">
+          <div class="desktop-rec-cover"><div class="desktop-rec-rating">7.9</div></div>
+          <div class="desktop-rec-title">月球陨落</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="preview-stage hidden" id="stageMobile">
+  <div class="mobile-wrap">
+    <div class="mobile-video">
+      <div class="mobile-placeholder">
+        <img src="https://via.placeholder.com/375x667?text=Video+Preview" alt="Video Preview">
+      </div>
+      <div class="mobile-controls">
+        <div class="mobile-top-bar">
+          <button class="icon-btn" style="width:38px;height:38px;font-size:18px;">←</button>
+          <button class="icon-btn cast-btn" style="width:38px;height:38px;font-size:18px;">📺</button>
+        </div>
+        <div class="mobile-center-play">
+          <div class="mobile-play-icon"></div>
+        </div>
+        <div class="mobile-bottom-bar">
+          <button class="mobile-play-pause">⏸</button>
+          <div class="mobile-volume-wrap">
+            <button class="icon-btn vol-btn" style="width:38px;height:38px;font-size:18px;">🔊</button>
+            <div class="mobile-vol-slider"><div class="mobile-vol-fill" style="height:80%"></div></div>
+          </div>
+          <button class="mobile-boost">🔊</button>
+          <div class="mobile-progress">
+            <div class="mobile-progress-track">
+              <div class="mobile-progress-played"></div>
+            </div>
+            <div class="mobile-progress-times"><span>04:32</span><span>1:25:10</span></div>
+          </div>
+          <div class="mobile-right">
+            <button class="icon-btn">1.0x</button>
+            <button class="icon-btn">⛶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="mobile-info">
+      <div class="sheet-handle"></div>
+      <div class="mobile-title-row">
+        <div class="mobile-title">流浪地球2 - The Wandering Earth 2</div>
+        <button class="mobile-fav favorited">❤</button>
+      </div>
+      <div class="mobile-meta">
+        <span class="desktop-source-badge" style="padding:3px 8px;font-size:11px;">优酷源</span>
+        <div class="desktop-divider"></div><span>2023</span>
+        <div class="desktop-divider"></div><span class="desktop-category-tag">科幻 / 冒险 / 剧情</span>
+      </div>
+      <div class="mobile-desc">
+        太阳即将毁灭，人类在地表建造巨大的发动机，希望能带着地球寻找新家园。但太空中的旅程充满了未知与危机，年轻一代需要继承前辈的意志，继续推进漂流地球的伟大计划。
+      </div>
+      <div class="mobile-section">
+        <span class="dot"></span><span>选集</span>
+      </div>
+      <div class="mobile-episodes">
+        <div class="mobile-ep-card current">
+          <div class="mobile-ep-num">1</div>
+          <div class="mobile-ep-title">第1集</div>
+        </div>
+        <div class="mobile-ep-card">
+          <div class="mobile-ep-num">2</div><div class="mobile-ep-title">第2集</div>
+        </div>
+        <div class="mobile-ep-card">
+          <div class="mobile-ep-num">3</div><div class="mobile-ep-title">第3集</div>
+        </div>
+        <div class="mobile-ep-card">
+          <div class="mobile-ep-num">4</div><div class="mobile-ep-title">第4集</div>
+        </div>
+        <div class="mobile-ep-card">
+          <div class="mobile-ep-num">5</div><div class="mobile-ep-title">第5集</div>
+        </div>
+        <div class="mobile-ep-card">
+          <div class="mobile-ep-num">6</div><div class="mobile-ep-title">第6集</div>
+        </div>
+      </div>
+      <div class="mobile-section">
+        <span class="dot"></span><span>换源</span>
+      </div>
+      <div class="mobile-sources">
+        <div class="mobile-src-card current">
+          <div class="mobile-src-name">优酷源</div>
+        </div>
+        <div class="mobile-src-card">
+          <div class="mobile-src-name">腾讯源</div>
+        </div>
+        <div class="mobile-src-card">
+          <div class="mobile-src-name">B站源</div>
+        </div>
+        <div class="mobile-src-card">
+          <div class="mobile-src-name">本地源</div>
+        </div>
+      </div>
+      <div class="mobile-section">
+        <span class="dot"></span><span>相关推荐</span>
+      </div>
+      <div class="mobile-recs">
+        <div class="mobile-rec-card">
+          <div class="mobile-rec-cover"><div class="mobile-rec-rating">8.9</div></div>
+          <div class="mobile-rec-title">流浪地球 - The Wandering Earth</div>
+        </div>
+        <div class="mobile-rec-card">
+          <div class="mobile-rec-cover"><div class="mobile-rec-rating">8.5</div></div>
+          <div class="mobile-rec-title">三体 - Three-Body</div>
+        </div>
+        <div class="mobile-rec-card">
+          <div class="mobile-rec-cover"><div class="mobile-rec-rating">8.2</div></div>
+          <div class="mobile-rec-title">流浪地球2续篇</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function switchDevice(mode, btn) {
+    document.querySelectorAll('.device-tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    document.getElementById('stageDesktop').classList.add('hidden');
+    document.getElementById('stageMobile').classList.add('hidden');
+
+    if (mode === 'desktop') {
+      document.getElementById('stageDesktop').classList.remove('hidden');
+    } else {
+      document.getElementById('stageMobile').classList.remove('hidden');
+    }
+  }
+</script>
+
+</body>
+</html>

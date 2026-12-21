@@ -1,0 +1,1424 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nexus 播放器界面原型</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  :root {
+    /* 品牌色 - 靛蓝 → 青蓝霓虹 */
+    --primary: #5B8CFF;
+    --primary-dark: #3A5FD9;
+    --accent: #22D3EE;
+    --accent-warm: #8B7BFF;
+
+    /* 表面色 - 深色影院级 */
+    --surface-dark: #0E1016;
+    --surface-elevated: #171A23;
+    --surface-card: #0F121A;
+
+    /* 文字色 */
+    --text-primary: #FFFFFF;
+    --text-secondary: #A5B1C1;
+    --text-muted: #6B7280;
+
+    /* 功能色 */
+    --success: #22C55E;
+    --warning: #F59E0B;
+    --error: #EF4444;
+
+    /* 圆角 */
+    --radius-sm: 8px;
+    --radius-md: 14px;
+    --radius-lg: 22px;
+
+    /* 阴影 */
+    --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
+    --shadow-md: 0 4px 6px rgba(0,0,0,0.4);
+    --shadow-lg: 0 10px 30px rgba(0,0,0,0.5);
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(180deg, #0E1016 0%, #171A23 100%);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    overflow: hidden;
+  }
+
+  /* ================= 播放器主容器 ================= */
+  .player-container {
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+    background: var(--surface-dark);
+  }
+
+  /* 视频画面区域 */
+  .video-area {
+    width: 100%;
+    height: 100%;
+    background: #000;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .video-placeholder {
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at center, #1a1a2e 0%, #000000 70%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .video-placeholder::before {
+    content: '';
+    position: absolute;
+    width: 120%;
+    height: 120%;
+    background: conic-gradient(from 0deg, transparent, rgba(34, 211, 238, 0.15), transparent);
+    animation: rotate 8s linear infinite;
+    z-index: 0;
+  }
+
+  @keyframes rotate {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .video-placeholder img {
+    width: 90%;
+    max-width: 400px;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    z-index: 1;
+    filter: drop-shadow(0 20px 40px rgba(0,0,0,0.6));
+  }
+
+  /* 播放控制层 */
+  .controls-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+    padding: 24px;
+    opacity: 1;
+    transition: opacity 0.3s ease;
+  }
+
+  .controls-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* 顶部控制栏 */
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: auto;
+  }
+
+  .back-btn, .cast-btn, .skip-btn, .pin-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 20px;
+  }
+
+  .back-btn:hover, .cast-btn:hover, .skip-btn:hover, .pin-btn:hover {
+    background: rgba(255,255,255,0.2);
+    border-color: var(--primary);
+    transform: scale(1.05);
+  }
+
+  .pin-btn.active {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .top-right-group {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+
+  /* 中央播放按钮 */
+  .center-play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(20px);
+    border: 1.5px solid rgba(255,255,255,0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 10;
+    pointer-events: auto;
+    transition: all 0.2s ease;
+    box-shadow: 0 0 40px rgba(91, 140, 255, 0.4);
+  }
+
+  .center-play:hover {
+    background: rgba(0,0,0,0.8);
+    border-color: var(--primary);
+    box-shadow: 0 0 60px rgba(91, 140, 255, 0.6);
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+
+  .center-play .play-icon {
+    width: 0;
+    height: 0;
+    border-style: solid;
+    border-width: 18px 0 18px 26px;
+    border-color: transparent transparent transparent white;
+    margin-left: 4px;
+  }
+
+  /* 底部控制栏 */
+  .bottom-bar {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 24px;
+    background: linear-gradient(to top, rgba(14,16,22,0.95), transparent);
+    backdrop-filter: blur(24px);
+    border-top: 1px solid rgba(255,255,255,0.08);
+  }
+
+  .play-pause-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--primary);
+    border: none;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 22px;
+    box-shadow: 0 0 30px rgba(91, 140, 255, 0.5);
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+  }
+
+  .play-pause-btn:hover {
+    background: var(--primary-dark);
+    transform: scale(1.05);
+    box-shadow: 0 0 40px rgba(91, 140, 255, 0.7);
+  }
+
+  .next-episode-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+  }
+
+  .next-episode-btn:hover {
+    background: rgba(255,255,255,0.2);
+    border-color: var(--success);
+    color: var(--success);
+  }
+
+  /* 音量控制 */
+  .volume-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .volume-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+    transition: all 0.2s ease;
+  }
+
+  .volume-btn:hover {
+    background: rgba(255,255,255,0.2);
+  }
+
+  .volume-slider-vertical {
+    width: 4px;
+    height: 120px;
+    background: rgba(255,255,255,0.2);
+    border-radius: 2px;
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .volume-slider-vertical .volume-fill {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    height: 80%;
+    background: var(--success);
+    border-radius: 2px;
+    transition: height 0.2s ease;
+  }
+
+  .volume-percentage {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  /* 音量增强按钮 */
+  .boost-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent-warm), var(--primary));
+    border: none;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+    flex-shrink: 0;
+    position: relative;
+    box-shadow: 0 0 20px rgba(139, 123, 255, 0.4);
+  }
+
+  .boost-btn::after {
+    content: '2.0x';
+    position: absolute;
+    bottom: -6px;
+    right: -6px;
+    width: 16px;
+    height: 16px;
+    background: var(--accent-warm);
+    color: white;
+    border-radius: 50%;
+    font-size: 10px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--surface-dark);
+  }
+
+  /* 进度信息 */
+  .progress-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .progress-bar-container {
+    height: 6px;
+    background: rgba(255,255,255,0.15);
+    border-radius: 3px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .progress-bar-container:hover {
+    height: 8px;
+    background: rgba(255,255,255,0.25);
+  }
+
+  .progress-played {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    border-radius: 3px;
+    width: 35%;
+    box-shadow: 0 0 10px rgba(91, 140, 255, 0.6);
+    transition: width 0.1s linear;
+  }
+
+  .progress-buffered {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    background: rgba(255,255,255,0.08);
+    border-radius: 3px;
+    width: 45%;
+  }
+
+  .progress-thumb {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translate(8px, -50%);
+    width: 14px;
+    height: 14px;
+    background: white;
+    border: 2px solid var(--primary);
+    border-radius: 50%;
+    box-shadow: 0 0 12px rgba(91, 140, 255, 0.7);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .progress-bar-container:hover .progress-thumb {
+    opacity: 1;
+  }
+
+  .progress-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* 右侧控制按钮组 */
+  .right-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .speed-btn, .fullscreen-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 18px;
+    transition: all 0.2s ease;
+  }
+
+  .speed-btn:hover, .fullscreen-btn:hover {
+    background: rgba(255,255,255,0.2);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* ================= 底部信息面板 ================= */
+  .info-panel {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 420px;
+    background: linear-gradient(to top, var(--surface-dark), transparent);
+    backdrop-filter: blur(32px);
+    border-top: 1px solid rgba(255,255,255,0.06);
+    padding: 32px 40px;
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+
+  .info-panel::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .info-panel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .info-panel::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1);
+    border-radius: 3px;
+  }
+
+  /* 标题区域 */
+  .video-header {
+    margin-bottom: 20px;
+  }
+
+  .video-title-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 12px;
+  }
+
+  .video-title {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-primary);
+    max-width: 700px;
+  }
+
+  .favorite-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+  }
+
+  .favorite-btn:hover {
+    background: rgba(255,255,255,0.15);
+    color: var(--error);
+  }
+
+  .favorite-btn.favorited {
+    color: var(--error);
+    background: rgba(239, 68, 68, 0.15);
+    border-color: var(--error);
+  }
+
+  .video-meta {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+
+  .meta-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .source-badge {
+    padding: 4px 12px;
+    background: rgba(91, 140, 255, 0.1);
+    border: 1px solid rgba(91, 140, 255, 0.3);
+    border-radius: 20px;
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .category-tag {
+    color: var(--success);
+    font-weight: 500;
+  }
+
+  .divider {
+    width: 4px;
+    height: 4px;
+    background: var(--text-muted);
+    border-radius: 50%;
+  }
+
+  .details-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 8px 16px;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .details-btn:hover {
+    background: rgba(255,255,255,0.05);
+    color: var(--text-primary);
+  }
+
+  /* 描述区域 */
+  .video-desc {
+    margin: 24px 0;
+    font-size: 14px;
+    color: var(--text-secondary);
+    line-height: 1.7;
+    max-height: 68px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+
+  /* 区域标题 */
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-title .dot {
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .section-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .sort-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 6px 12px;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .sort-toggle:hover {
+    background: rgba(255,255,255,0.05);
+    color: var(--text-primary);
+  }
+
+  .expand-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 8px 16px;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .expand-btn:hover {
+    background: rgba(255,255,255,0.05);
+    color: var(--text-primary);
+  }
+
+  /* 选集区域 - 横向滚动 */
+  .episodes-scroll {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,0.1) transparent;
+  }
+
+  .episodes-scroll::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .episodes-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .episodes-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1);
+    border-radius: 3px;
+  }
+
+  .episode-card {
+    width: 150px;
+    height: 100px;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(12px);
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .episode-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--primary);
+    box-shadow: var(--shadow-lg);
+    background: var(--surface-card);
+  }
+
+  .episode-card.current {
+    border-color: var(--success);
+    background: linear-gradient(135deg, rgba(34, 197, 94, 0.15), rgba(34, 197, 94, 0.05));
+    box-shadow: 0 0 20px rgba(34, 197, 94, 0.2);
+  }
+
+  .episode-card.current::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: linear-gradient(135deg, var(--success), rgba(34, 197, 94, 0.3));
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+
+  .episode-card.current:hover::before {
+    opacity: 1;
+  }
+
+  .episode-number {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    width: 20px;
+    height: 20px;
+    background: rgba(0,0,0,0.4);
+    backdrop-filter: blur(4px);
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--success);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  .episode-card.current .episode-number {
+    color: var(--text-primary);
+    background: var(--success);
+  }
+
+  .episode-title {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+
+  .episode-card.current .episode-title {
+    color: var(--success);
+    font-weight: 600;
+  }
+
+  .episode-progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: rgba(255,255,255,0.1);
+    overflow: hidden;
+  }
+
+  .episode-progress-fill {
+    height: 100%;
+    background: var(--success);
+    width: 45%;
+    border-radius: 0 3px 3px 0;
+  }
+
+  /* 换源区域 - 横向滚动 */
+  .sources-scroll {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,0.1) transparent;
+  }
+
+  .sources-scroll::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .sources-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .sources-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1);
+    border-radius: 3px;
+  }
+
+  .source-card {
+    width: 150px;
+    height: 100px;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(12px);
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .source-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--primary);
+    box-shadow: var(--shadow-lg);
+    background: var(--surface-card);
+  }
+
+  .source-card.current {
+    border-color: var(--success);
+    background: linear-gradient(135deg, rgba(34, 197, 94, 0.15), rgba(34, 197, 94, 0.05));
+    box-shadow: 0 0 20px rgba(34, 197, 94, 0.2);
+  }
+
+  .source-name {
+    position: absolute;
+    bottom: 14px;
+    left: 12px;
+    right: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+
+  .source-card.current .source-name {
+    color: var(--success);
+  }
+
+  .source-badge-small {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 8px;
+    background: rgba(0,0,0,0.5);
+    backdrop-filter: blur(4px);
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.1);
+    color: var(--text-secondary);
+  }
+
+  .source-card.current .source-badge-small {
+    color: var(--success);
+    border-color: var(--success);
+  }
+
+  .speed-info {
+    position: absolute;
+    bottom: 36px;
+    left: 12px;
+    font-size: 10px;
+    color: var(--text-muted);
+    display: flex;
+    gap: 8px;
+  }
+
+  .speed-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .speed-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--warning);
+  }
+
+  /* 推荐区域 */
+  .recommends-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 12px;
+  }
+
+  .recommend-card {
+    aspect-ratio: 9 / 16;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(8px);
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .recommend-card:hover {
+    transform: translateY(-4px);
+    border-color: var(--primary);
+    box-shadow: var(--shadow-md);
+  }
+
+  .recommend-cover {
+    width: 100%;
+    height: 70%;
+    background: linear-gradient(135deg, #1a1a2e 0%, #0f0f1a 100%);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .recommend-cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, transparent, rgba(0,0,0,0.6));
+  }
+
+  .recommend-title {
+    padding: 8px 10px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .recommend-rating {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--warning);
+    background: rgba(0,0,0,0.5);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  /* ================= 加载状态 ================= */
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: var(--surface-dark);
+    backdrop-filter: blur(16px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    pointer-events: auto;
+  }
+
+  .loading-spinner {
+    width: 64px;
+    height: 64px;
+    border: 3px solid rgba(91, 140, 255, 0.2);
+    border-top: 3px solid var(--primary);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-bottom: 20px;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .loading-text {
+    font-size: 16px;
+    color: var(--text-secondary);
+    font-weight: 500;
+    margin-bottom: 8px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+
+  .loading-progress {
+    width: 200px;
+    height: 4px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 16px;
+  }
+
+  .loading-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    border-radius: 2px;
+    width: 0;
+    transition: width 0.3s ease;
+  }
+
+  /* ================= 错误状态 ================= */
+  .error-overlay {
+    position: absolute;
+    inset: 0;
+    background: var(--surface-dark);
+    backdrop-filter: blur(16px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    pointer-events: auto;
+    text-align: center;
+    padding: 40px;
+  }
+
+  .error-icon {
+    width: 100px;
+    height: 100px;
+    background: linear-gradient(135deg, #F59E0B, #EF4444);
+    border-radius: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 48px;
+    margin-bottom: 24px;
+    box-shadow: 0 0 40px rgba(239, 68, 68, 0.3);
+  }
+
+  .error-title {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .error-msg {
+    font-size: 16px;
+    color: var(--error);
+    margin-bottom: 32px;
+    max-width: 400px;
+    line-height: 1.5;
+  }
+
+  .error-btn {
+    width: 160px;
+    height: 48px;
+    border-radius: 10px;
+    border: none;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto;
+  }
+
+  .error-btn.primary {
+    background: var(--primary);
+    box-shadow: 0 0 20px rgba(91, 140, 255, 0.4);
+  }
+
+  .error-btn.primary:hover {
+    background: var(--primary-dark);
+    transform: scale(1.02);
+  }
+
+  .error-btn.secondary {
+    background: rgba(255,255,255,0.1);
+    color: var(--text-secondary);
+    margin-top: 12px;
+  }
+
+  .error-btn.secondary:hover {
+    background: rgba(255,255,255,0.2);
+    color: var(--text-primary);
+  }
+
+  /* ================= 响应式 ================= */
+  @media (max-width: 768px) {
+    .info-panel {
+      padding: 24px;
+      height: 360px;
+    }
+
+    .video-title {
+      font-size: 22px;
+    }
+
+    .bottom-bar {
+      padding: 16px 20px;
+      gap: 12px;
+    }
+
+    .volume-slider-vertical {
+      height: 100px;
+    }
+
+    .episode-card, .source-card {
+      width: 130px;
+      height: 88px;
+    }
+
+    .recommends-grid {
+      grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="player-container">
+  <!-- 视频区域 -->
+  <div class="video-area">
+    <div class="video-placeholder">
+      <img src="https://via.placeholder.com/400x225?text=Video+Preview" alt="Video Preview">
+    </div>
+
+    <!-- 控制层 -->
+    <div class="controls-overlay">
+      <!-- 顶部栏 -->
+      <div class="top-bar">
+        <button class="back-btn">←</button>
+        <div class="top-right-group">
+          <button class="skip-btn" title="片头/片尾设置">⏭</button>
+          <button class="pin-btn active" title="窗口置顶">📌</button>
+          <button class="cast-btn" title="投屏">📺</button>
+        </div>
+      </div>
+
+      <!-- 中央播放按钮 -->
+      <div class="center-play">
+        <div class="play-icon"></div>
+      </div>
+
+      <!-- 底部控制栏 -->
+      <div class="bottom-bar">
+        <button class="play-pause-btn">⏸</button>
+        <button class="next-episode-btn" title="下一集">⏭</button>
+
+        <div class="volume-control">
+          <button class="volume-btn" title="音量">🔊</button>
+          <div class="volume-slider-vertical">
+            <div class="volume-fill" style="height: 80%;"></div>
+          </div>
+          <span class="volume-percentage">100%</span>
+        </div>
+
+        <button class="boost-btn" title="音量增强">🔊</button>
+
+        <div class="progress-info">
+          <div class="progress-bar-container">
+            <div class="progress-buffered"></div>
+            <div class="progress-played"></div>
+            <div class="progress-thumb"></div>
+          </div>
+          <div class="progress-times">
+            <span>04:32</span>
+            <span>1:25:10</span>
+          </div>
+        </div>
+
+        <div class="right-controls">
+          <button class="speed-btn" title="倍速">1.0x</button>
+          <button class="fullscreen-btn" title="全屏">⛶</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部信息面板 -->
+  <div class="info-panel">
+    <div class="video-header">
+      <div class="video-title-row">
+        <div class="video-title">流浪地球2 - The Wandering Earth 2</div>
+        <button class="favorite-btn favorited" title="收藏">❤</button>
+      </div>
+
+      <div class="video-meta">
+        <div class="meta-item">
+          <span class="source-badge">优酷源</span>
+        </div>
+        <div class="divider"></div>
+        <span>2023</span>
+        <div class="divider"></div>
+        <span class="category-tag">科幻 / 冒险 / 剧情</span>
+        <div class="divider"></div>
+        <button class="details-btn">详情 →</button>
+      </div>
+
+      <div class="video-desc">
+        太阳即将毁灭，人类在地表建造巨大的发动机，希望能带着地球寻找新家园。但太空中的旅程充满了未知与危机，年轻一代需要继承前辈的意志，继续推进漂流地球的伟大计划。
+      </div>
+
+      <!-- 选集区域 -->
+      <div class="section-title">
+        <span class="dot"></span>
+        <span>选集</span>
+        <div class="section-actions">
+          <div class="sort-toggle">正序 ↓</div>
+          <div class="expand-btn">展开 →</div>
+        </div>
+      </div>
+
+      <div class="episodes-scroll">
+        <div class="episode-card current">
+          <div class="episode-number">1</div>
+          <div class="episode-title">第1集</div>
+          <div class="episode-progress">
+            <div class="episode-progress-fill"></div>
+          </div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">2</div>
+          <div class="episode-title">第2集</div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">3</div>
+          <div class="episode-title">第3集</div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">4</div>
+          <div class="episode-title">第4集</div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">5</div>
+          <div class="episode-title">第5集</div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">6</div>
+          <div class="episode-title">第6集</div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">7</div>
+          <div class="episode-title">第7集</div>
+        </div>
+        <div class="episode-card">
+          <div class="episode-number">8</div>
+          <div class="episode-title">第8集</div>
+        </div>
+      </div>
+
+      <!-- 换源区域 -->
+      <div class="section-title">
+        <span class="dot"></span>
+        <span>换源</span>
+        <div class="section-actions">
+          <button style="width:28px;height:28px;border-radius:6px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.12);color:white;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;">⟳</button>
+          <div class="expand-btn">展开 →</div>
+        </div>
+      </div>
+
+      <div class="sources-scroll">
+        <div class="source-card current">
+          <div class="source-name">优酷源</div>
+          <div class="source-badge-small">1080P</div>
+          <div class="speed-info">
+            <div class="speed-item"><div class="speed-dot"></div><span>5.2MB/s</span></div>
+            <div class="speed-item"><div class="speed-dot"></div><span>45ms</span></div>
+          </div>
+        </div>
+        <div class="source-card">
+          <div class="source-name">腾讯源</div>
+          <div class="source-badge-small">720P</div>
+          <div class="speed-info">
+            <div class="speed-item"><div class="speed-dot"></div><span>3.1MB/s</span></div>
+            <div class="speed-item"><div class="speed-dot"></div><span>120ms</span></div>
+          </div>
+        </div>
+        <div class="source-card">
+          <div class="source-name">B站源</div>
+          <div class="source-badge-small">4K</div>
+          <div class="speed-info">
+            <div class="speed-item"><div class="speed-dot"></div><span>8.5MB/s</span></div>
+            <div class="speed-item"><div class="speed-dot"></div><span>88ms</span></div>
+          </div>
+        </div>
+        <div class="source-card">
+          <div class="source-name">M3U8源</div>
+          <div class="source-badge-small">1080P</div>
+          <div class="speed-info">
+            <div class="speed-item"><div class="speed-dot"></div><span>2.3MB/s</span></div>
+            <div class="speed-item"><div class="speed-dot"></span>200ms</div>
+          </div>
+        </div>
+        <div class="source-card">
+          <div class="source-name">本地源</div>
+          <div class="source-badge-small">1080P</div>
+        </div>
+      </div>
+
+      <!-- 相关推荐区域 -->
+      <div class="section-title">
+        <span class="dot"></span>
+        <span>相关推荐</span>
+      </div>
+
+      <div class="recommends-grid">
+        <div class="recommend-card">
+          <div class="recommend-cover">
+            <div class="recommend-rating">8.9</div>
+          </div>
+          <div class="recommend-title">流浪地球 - The Wandering Earth</div>
+        </div>
+        <div class="recommend-card">
+          <div class="recommend-cover">
+            <div class="recommend-rating">8.5</div>
+          </div>
+          <div class="recommend-title">三体 - Three-Body</div>
+        </div>
+        <div class="recommend-card">
+          <div class="recommend-cover">
+            <div class="recommend-rating">8.2</div>
+          </div>
+          <div class="recommend-title">流浪地球2续篇</div>
+        </div>
+        <div class="recommend-card">
+          <div class="recommend-cover">
+            <div class="recommend-rating">7.9</div>
+          </div>
+          <div class="recommend-title">月球陨落</div>
+        </div>
+        <div class="recommend-card">
+          <div class="recommend-cover">
+            <div class="recommend-rating">8.7</div>
+          </div>
+          <div class="recommend-title">战狼2</div>
+        </div>
+        <div class="recommend-card">
+          <div class="recommend-cover">
+            <div class="recommend-rating">7.5</div>
+          </div>
+          <div class="recommend-title">流浪地球2：太空站</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 加载状态（示例，实际使用时根据状态显示） -->
+  <div class="loading-overlay" style="display: none;">
+    <div class="loading-spinner"></div>
+    <div class="loading-text">正在优选最佳播放源...</div>
+    <div class="loading-progress">
+      <div class="loading-progress-fill" style="width: 65%;"></div>
+    </div>
+  </div>
+
+  <!-- 错误状态（示例，实际使用时根据状态显示） -->
+  <div class="error-overlay" style="display: none;">
+    <div class="error-icon">😵</div>
+    <div class="error-title">哎呀, 出现了一些问题</div>
+    <div class="error-msg">无法加载视频源，请检查网络连接或尝试更换播放源</div>
+    <button class="error-btn primary">重新尝试</button>
+    <button class="error-btn secondary">返回上页</button>
+  </div>
+</div>
+
+<script>
+  // 简单的交互模拟
+  const controlsOverlay = document.querySelector('.controls-overlay');
+  const videoArea = document.querySelector('.video-area');
+
+  let hideTimeout;
+
+  function resetHideTimer() {
+    controlsOverlay.classList.remove('hidden');
+    clearTimeout(hideTimeout);
+    if (!controlsOverlay.classList.contains('hidden')) {
+      hideTimeout = setTimeout(() => {
+        controlsOverlay.classList.add('hidden');
+      }, 3000);
+    }
+  }
+
+  videoArea.addEventListener('mousemove', resetHideTimer);
+  videoArea.addEventListener('mouseenter', resetHideTimer);
+
+  // 播放/暂停切换
+  const playPauseBtn = document.querySelector('.play-pause-btn');
+  const centerPlay = document.querySelector('.center-play');
+  let isPlaying = true;
+
+  function togglePlayPause() {
+    isPlaying = !isPlaying;
+    playPauseBtn.innerHTML = isPlaying ? '⏸' : '▶';
+    centerPlay.querySelector('.play-icon').style.borderWidth = isPlaying ? '18px 0 18px 26px' : '18px 26px 18px 0';
+  }
+
+  playPauseBtn.addEventListener('click', togglePlayPause);
+  centerPlay.addEventListener('click', togglePlayPause);
+
+  // 收藏切换
+  const favoriteBtn = document.querySelector('.favorite-btn');
+  let isFavorited = true;
+  favoriteBtn.addEventListener('click', () => {
+    isFavorited = !isFavorited;
+    favoriteBtn.classList.toggle('favorited');
+    favoriteBtn.innerHTML = isFavorited ? '❤' : '♡';
+  });
+
+  // 初始化定时器
+  resetHideTimer();
+</script>
+
+</body>
+</html>
