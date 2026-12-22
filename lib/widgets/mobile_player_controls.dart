@@ -840,6 +840,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
 
   Widget _buildCurrentTime() {
     // 统一顶部栏：时间居中，右侧「电量 + 投屏」同一行、垂直居中对齐
+    // 非全屏下移除电池电量显示，仅全屏模式展示
     return Positioned(
       top: _isFullscreen ? 8 : 4,
       left: 0,
@@ -852,8 +853,8 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // 左侧返回按钮占位，保证时间真正居中
-              SizedBox(width: _isFullscreen ? 40 : 36),
+              // 左侧返回按钮占位，时间仅全屏显示以便右侧图标右对齐
+              SizedBox(width: _isFullscreen ? 40 : 24),
               Expanded(
                 child: Center(
                   // 系统时间仅在全屏显示，非全屏保持占位以稳定右侧图标位置
@@ -869,13 +870,15 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
                       : const SizedBox.shrink(),
                 ),
               ),
-              // 右侧：电量 + 投屏图标，统一尺寸与垂直对齐
+              // 右侧：仅全屏显示电量，非全屏仅显示投屏图标以右移控件
               Row(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  _buildBatteryIndicator(),
-                  const SizedBox(width: 4),
+                  if (_isFullscreen) ...[
+                    _buildBatteryIndicator(),
+                    const SizedBox(width: 4),
+                  ],
                   GestureDetector(
                     onTap: () async {
                       _onUserInteraction();
@@ -1032,7 +1035,7 @@ child: _NexusIcon(
 
   Widget _buildProgressBar() {
     return Positioned(
-      bottom: _isFullscreen ? 58.0 : 42.0,
+      bottom: _isFullscreen ? 58.0 : 56.0,
       left: 0,
       right: 0,
       child: AnimatedOpacity(
@@ -1089,7 +1092,7 @@ child: _NexusIcon(
           child: Padding(
             padding: EdgeInsets.only(
               left: _isFullscreen ? 16.0 : 8.0,
-              right: _isFullscreen ? 16.0 : 8.0,
+              right: _isFullscreen ? 8.0 : 8.0,
               bottom: 8.0 + MediaQuery.of(context).padding.bottom,
             ),
             child: LayoutBuilder(
@@ -1143,9 +1146,9 @@ child: _NexusIcon(
                           ),
                         ),
                       ),
-                    // 时间用 Flexible 包裹：空间不足时自动压缩/省略，不挤压右侧按钮
+                    // 用 Expanded（tight）占满分配空间，避免 loose 剩余空白堆在行尾把右侧控件组推向中间
                     if (!widget.live)
-                      Flexible(
+                      Expanded(
                         child: Padding(
                           padding: const EdgeInsets.only(left: 6),
                           child: Text(
@@ -1456,7 +1459,7 @@ child: _NexusIcon(
 
     // 锁屏按钮：锁定时保持常显（不随控制栏隐藏），图标与颜色随状态切换
     return Positioned(
-      right: _isFullscreen ? 16.0 : 8.0,
+      right: _isFullscreen ? 12.0 : 8.0,
       top: 0,
       bottom: 0,
       child: Center(
