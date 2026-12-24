@@ -33,31 +33,27 @@ android {
         versionName = flutter.versionName
     }
 
+    // 固定发布签名：所有 Release 必须使用同一 keystore，否则应用内更新会因签名不一致而安装失败
     val keystorePropertiesFile = rootProject.file("key.properties")
-    val hasSigningConfig = keystorePropertiesFile.exists()
+    if (!keystorePropertiesFile.exists()) {
+        throw GradleException("Missing android/key.properties: stable release signing is required for in-app updates.")
+    }
 
     signingConfigs {
-        if (hasSigningConfig) {
-            create("release") {
-                val properties = Properties()
-                properties.load(FileInputStream(keystorePropertiesFile))
-                
-                storeFile = file(properties.getProperty("storeFile")!!)
-                storePassword = properties.getProperty("storePassword")
-                keyAlias = properties.getProperty("keyAlias")
-                keyPassword = properties.getProperty("keyPassword")
-            }
+        create("release") {
+            val properties = Properties()
+            properties.load(FileInputStream(keystorePropertiesFile))
+
+            storeFile = file(properties.getProperty("storeFile")!!)
+            storePassword = properties.getProperty("storePassword")
+            keyAlias = properties.getProperty("keyAlias")
+            keyPassword = properties.getProperty("keyPassword")
         }
     }
 
     buildTypes {
         release {
-            if (hasSigningConfig) {
-                signingConfig = signingConfigs.getByName("release")
-            } else {
-                // Fallback to debug signing for local development
-                signingConfig = signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
             
             // Enable R8 code shrinking, obfuscation, and optimization
             isMinifyEnabled = true

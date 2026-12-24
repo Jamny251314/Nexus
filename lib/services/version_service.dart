@@ -107,6 +107,13 @@ class VersionService {
       dir = await getApplicationDocumentsDirectory();
     }
     final savePath = '${dir.path}${Platform.pathSeparator}${asset.name}';
+    // 清理旧安装包，避免残留文件导致安装器读取失败
+    final oldFile = File(savePath);
+    if (oldFile.existsSync()) {
+      try {
+        oldFile.deleteSync();
+      } catch (_) {}
+    }
     final dio = Dio();
     await dio.download(
       asset.downloadUrl,
@@ -125,10 +132,57 @@ class VersionService {
     return savePath;
   }
 
-  /// 打开/安装已下载的安装包。
-  /// Android：拉起 APK 安装器；桌面：在系统文件管理器中打开所在目录。
-  static Future<OpenResult> openInstaller(String filePath) async {
+  /// 安装已下载的更新包。
+  /// - Android：拉起系统 APK 安装器（需固定签名才能覆盖安装）
+  /// - Windows：解压 portable zip，等待当前进程退出后覆盖文件并重启应用
+  /// - macOS：挂载 DMG，由用户拖入 Applications 覆盖
+  static Future<OpenResult?> installUpdate(String filePath) async {
+    if (Platform.isWindows && filePath.toLowerCase().endsWith('.zip')) {
+      await _applyWindowsUpdate(filePath);
+      return null;
+    }
     return OpenFilex.open(filePath);
+  }
+
+  /// Windows 便携版自动更新：解压 -> 等旧进程退出 -> 覆盖 -> 重启
+  static Future<void> _applyWindowsUpdate(String zipPath) async {
+    final appDir = File(Platform.resolvedExecutable).parent;
+    final stagingDir =
+        Directory('${appDir.path}${Platform.pathSeparator}_nexus_update');
+    if (stagingDir.existsSync()) {
+      try {
+        stagingDir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+    stagingDir.createSync(recursive: true);
+
+    final escapedZip = zipPath.replaceAll("'", "''");
+    final escapedStaging = stagingDir.path.replaceAll("'", "''");
+    final extract = await Process.run('powershell', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "Expand-Archive -LiteralPath '$escapedZip' -DestinationPath '$escapedStaging' -Force",
+    ]);
+    if (extract.exitCode != 0) {
+      throw Exception('解压更新包失败: ${extract.stderr}');
+    }
+
+    final batPath =
+        '${appDir.path}${Platform.pathSeparator}_nexus_apply_update.bat';
+    final bat = '''
+@echo off
+set "APP_DIR=${appDir.path}"
+:wait
+tasklist /FI "IMAGENAME eq nexus.exe" 2>NUL | find /I "nexus.exe" >NUL
+if not errorlevel 1 (ping -n 2 127.0.0.1 >NUL & goto wait)
+xcopy /E /Y /Q "%APP_DIR%\\_nexus_update\\*" "%APP_DIR%\\"
+rd /S /Q "%APP_DIR%\\_nexus_update"
+start "" "%APP_DIR%\\nexus.exe"
+del /F /Q "%~f0"
+''';
+    File(batPath).writeAsStringSync(bat);
+    await Process.start('cmd', ['/c', batPath], runInShell: false);
   }
 
   /// 比较版本号，判断是否有新版本

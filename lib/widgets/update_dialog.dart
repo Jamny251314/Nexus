@@ -79,24 +79,20 @@ class _UpdateDialogState extends State<UpdateDialog> {
       if (!mounted) return;
       setState(() => _status = '下载完成，正在安装...');
 
-      final result = await VersionService.openInstaller(path);
+      final result = await VersionService.installUpdate(path);
       if (!mounted) return;
 
-      if (Platform.isAndroid) {
-        // Android：拉起安装器后关闭弹窗（安装器接管）
-        if (result.type == ResultType.done) {
-          Navigator.of(context).pop();
-        } else {
-          setState(() {
-            _downloading = false;
-            _status = '无法自动安装，请手动打开下载的安装包';
-          });
-        }
+      if (Platform.isWindows && result == null) {
+        // Windows：更新脚本已启动，退出当前应用以便覆盖文件并自动重启
+        exit(0);
+      } else if (Platform.isAndroid) {
+        // Android：安装器已拉起即关闭弹窗（不同厂商 ResultType 可能不同）
+        Navigator.of(context).pop();
       } else {
-        // 桌面端：已在文件管理器中打开所在目录，提示用户手动安装
+        // macOS：DMG 已打开，需拖入「应用程序」覆盖安装
         setState(() {
           _downloading = false;
-          _status = '安装包已下载，请在打开的目录中手动完成安装';
+          _status = '安装包已打开，请将 Nexus 拖入「应用程序」完成更新';
         });
       }
     } catch (e) {
