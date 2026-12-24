@@ -108,6 +108,25 @@ jobs:
           echo "y" | sdkmanager --install "ndk;${{ env.NDK_VERSION }}"
           echo "y" | sdkmanager --install "ndk;${{ env.NDK_VERSION_DEPS }}"
 
+      - name: Restore Android release signing
+        if: matrix.name == 'android'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/nexus-release.jks
+          cat > android/key.properties <<EOF
+          storeFile=nexus-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          echo "Restored keystore: $(stat -c%s android/app/nexus-release.jks) bytes"
+
       - name: Build on Linux/macOS
         if: matrix.name != 'windows-x64'
         shell: bash
