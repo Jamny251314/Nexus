@@ -157,7 +157,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     name: Create Release
-    if: startsWith(github.ref, 'refs/tags/')
+    # 单个平台构建失败（例如 macOS 运行器排队超时被取消）不应阻塞其余平台产物的发布
+    if: always() && startsWith(github.ref, 'refs/tags/')
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -169,6 +170,14 @@ jobs:
           mkdir -p release-files
           find all-artifacts -type f -exec cp {} release-files/ \;
           ls -lh release-files/
+
+      - name: Check platform coverage
+        run: |
+          for suffix in armv8.apk armv7a.apk macos-arm64.dmg macos-x86_64.dmg windows-x64-portable.zip; do
+            if ! ls release-files/*"$suffix" >/dev/null 2>&1; then
+              echo "::warning::Missing build artifact: $suffix"
+            fi
+          done
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

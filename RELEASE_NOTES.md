@@ -36,6 +36,8 @@
 
 - 修正 `README.md` 中「自动生成四个平台安装包」与实际构建矩阵（android / macos / windows-x64 三个作业）不一致的问题，补充产物表、Android 签名 Secrets 要求与 iOS 本地构建说明。
 - 修正 `.github/workflows/build.yml` 头注释「无需任何 secrets」：Android 发布签名作业实际依赖 4 个 Secrets。
+- 修复发布链路缺陷：`release` 作业改为 `if: always() && startsWith(github.ref, 'refs/tags/')`，并新增产物覆盖检查（`Check platform coverage`）；单个平台构建失败不再导致其余平台产物无法发布。
+- 本次 v1.6.16 的 `Build macos` 作业连续两次因 GitHub macOS 运行器排队超时被取消（各约 15 分钟），`Create Release` 被跳过；已通过 GitHub API 用已成功的 android / windows-x64 产物补发 Release，macOS 安装包待运行器恢复后补发。
 
 ### 版本
 
