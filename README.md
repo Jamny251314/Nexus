@@ -34,8 +34,8 @@ Nexus 是一个基于 Flutter 构建的跨平台视频播放器，融合了 Sele
 
 | 作业 | 运行器 | 产物 |
 | --- | --- | --- |
-| `android` | ubuntu-latest | Android 发布签名 APK |
-| `macos` | macos-latest | macOS 安装包 |
+| `android` | ubuntu-latest | `nexus-<version>-armv8.apk`、`nexus-<version>-armv7a.apk`（发布签名） |
+| `macos` | macos-latest | `nexus-<version>-macos-arm64.dmg`、`nexus-<version>-macos-x86_64.dmg` |
 | `windows-x64` | windows-latest | `nexus-<version>-windows-x64-portable.zip` |
 
 `release` 作业汇总全部 artifacts，用 `softprops/action-gh-release@v2` 创建 Release 并附加安装包，同时自动生成 Release Notes。
