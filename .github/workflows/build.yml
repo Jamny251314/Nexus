@@ -1,6 +1,8 @@
 name: Build Nexus
 
-# 融合版自包含构建流程：直接构建本仓库源码，无需任何 secrets。
+# 融合版自包含构建流程：直接构建本仓库源码。
+# Android 发布签名需 4 个 Secrets：ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
+#   ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD；macOS 与 Windows 作业无需额外 secrets。
 # 手动触发：Actions -> Build Nexus -> Run workflow
 # 打 tag（如 v1.0.0）推送后会自动创建 Release 并把安装包附加上去。
 

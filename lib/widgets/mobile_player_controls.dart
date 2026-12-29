@@ -66,8 +66,10 @@ class MobilePlayerControls extends StatefulWidget {
   final VoidCallback? onNextEpisode;
   final VoidCallback? onPrevEpisode;
   final VoidCallback? onPause;
+
   /// 用户主动 seek 的登记回调（融合版，避免被广告回退检测误判）
   final void Function(Duration position)? onUserSeek;
+
   /// 片头/片尾跳过设置入口（融合版）
   final VoidCallback? onSetIntroEnd;
   final VoidCallback? onSetOutroStart;
@@ -86,6 +88,7 @@ class MobilePlayerControls extends StatefulWidget {
   final Future<void> Function(double speed) onSetSpeed;
   final Future<void> Function() onEnterPipMode;
   final bool isPipMode;
+
   /// 音量增强倍率（1.0~3.0）
   final double volumeBoost;
   final Future<void> Function(double boost) onSetVolumeBoost;
@@ -138,6 +141,10 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
   Duration _swipeStartPosition = Duration.zero;
   Size? _screenSize;
   bool _isLocked = false;
+
+  /// 「更多」蓝点仅在设置刚变更时短暂提示，不常驻
+  bool _showMoreBadge = false;
+  Timer? _moreBadgeTimer;
   bool _showVolumeIndicator = false;
   bool _showBrightnessIndicator = false;
   double _currentVolume = 0.5;
@@ -225,6 +232,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
       subscription.cancel();
     }
     _hideTimer?.cancel();
+    _moreBadgeTimer?.cancel();
     _volumeHideTimer?.cancel();
     _brightnessHideTimer?.cancel();
     _timeUpdateTimer?.cancel();
@@ -236,6 +244,15 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
   bool get _isPlaying => widget.player.state.playing;
   Duration get _position => widget.player.state.position;
   Duration get _duration => widget.player.state.duration;
+
+  /// 「更多」蓝点短暂提示后自动消失
+  void _showMoreBadgeTemporarily() {
+    _moreBadgeTimer?.cancel();
+    setState(() => _showMoreBadge = true);
+    _moreBadgeTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _showMoreBadge = false);
+    });
+  }
 
   void _startHideTimer() {
     _hideTimer?.cancel();
@@ -315,8 +332,12 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
   }
 
   void _onSwipeUpdate(DragUpdateDetails details) {
-    if (_isLocked || !_isSeekingViaSwipe || widget.live || _screenSize == null)
+    if (_isLocked ||
+        !_isSeekingViaSwipe ||
+        widget.live ||
+        _screenSize == null) {
       return;
+    }
     final screenWidth = _screenSize!.width;
     final swipeDistance = details.globalPosition.dx - _swipeStartX;
     final swipeRatio = swipeDistance / (screenWidth * 0.5);
@@ -531,62 +552,63 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Text(
-                '音量增强',
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                '部分视频音量偏小，可选择增益放大播放音量',
-                style: TextStyle(
-                  color: isDark ? Colors.grey : Colors.grey[600],
-                  fontSize: 12,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            ...boosts.map((boost) {
-              final selected = (boost - widget.volumeBoost).abs() < 0.01;
-              return ListTile(
-                leading: Icon(
-                  Icons.graphic_eq,
-                  color: selected
-                      ? NexusTheme.accent
-                      : (isDark ? Colors.white70 : Colors.black54),
-                ),
-                title: Text(
-                  boost == 1.0 ? '原始音量' : '${boost.toStringAsFixed(1)} 倍',
-                  style: TextStyle(
-                    color: selected
-                        ? NexusTheme.accent
-                        : (isDark ? Colors.white : Colors.black87),
-                    fontWeight:
-                        selected ? FontWeight.bold : FontWeight.normal,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    '音量增强',
+                    style: TextStyle(
+                      color: isDark ? Colors.white : Colors.black87,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                trailing: selected
-                    ? Icon(Icons.check, color: NexusTheme.accent)
-                    : null,
-                onTap: () => Navigator.of(context).pop(boost),
-              );
-            }).toList(),
-            const SizedBox(height: 8),
-          ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    '部分视频音量偏小，可选择增益放大播放音量',
+                    style: TextStyle(
+                      color: isDark ? Colors.grey : Colors.grey[600],
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ...boosts.map((boost) {
+                  final selected = (boost - widget.volumeBoost).abs() < 0.01;
+                  return ListTile(
+                    leading: Icon(
+                      Icons.graphic_eq,
+                      color: selected
+                          ? NexusTheme.accent
+                          : (isDark ? Colors.white70 : Colors.black54),
+                    ),
+                    title: Text(
+                      boost == 1.0 ? '原始音量' : '${boost.toStringAsFixed(1)} 倍',
+                      style: TextStyle(
+                        color: selected
+                            ? NexusTheme.accent
+                            : (isDark ? Colors.white : Colors.black87),
+                        fontWeight:
+                            selected ? FontWeight.bold : FontWeight.normal,
+                      ),
+                    ),
+                    trailing: selected
+                        ? Icon(Icons.check, color: NexusTheme.accent)
+                        : null,
+                    onTap: () => Navigator.of(context).pop(boost),
+                  );
+                }).toList(),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
         ),
-      ),
-      ),
       ),
     );
     if (!mounted) return;
     if (result != null) {
       await widget.onSetVolumeBoost(result);
+      _showMoreBadgeTemporarily();
     }
   }
 
@@ -677,6 +699,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
     if (!mounted) return;
     if (result != null) {
       await widget.onSetSpeed(result);
+      _showMoreBadgeTemporarily();
     }
   }
 
@@ -720,7 +743,7 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
         if (_isLongPressing && !_isLocked) _buildLongPressIndicator(),
         if (_isFullscreen && _showBrightnessIndicator && !_isLocked)
           _buildBrightnessIndicator(),
-        if (_isFullscreen) _buildRightOverlay(),
+        _buildRightOverlay(),
       ],
     );
 
@@ -910,9 +933,8 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
     if (_batteryLevel < 0) return const SizedBox(width: 28);
     final isCharging = _batteryState == BatteryState.charging ||
         _batteryState == BatteryState.full;
-    final color = (_batteryLevel <= 20 && !isCharging)
-        ? NexusTheme.accent
-        : Colors.white;
+    final color =
+        (_batteryLevel <= 20 && !isCharging) ? NexusTheme.accent : Colors.white;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1021,10 +1043,10 @@ class _MobilePlayerControlsState extends State<MobilePlayerControls> {
                     ),
                   ],
                 ),
-child: _NexusIcon(
-                    iconData: _isPlaying ? _PlayerIcons.pause : _PlayerIcons.play,
-                    size: _isFullscreen ? 64 : 48,
-                  ),
+                child: _NexusIcon(
+                  iconData: _isPlaying ? _PlayerIcons.pause : _PlayerIcons.play,
+                  size: _isFullscreen ? 64 : 48,
+                ),
               ),
             ),
           ),
@@ -1125,8 +1147,9 @@ child: _NexusIcon(
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: _NexusIcon(
-                          iconData:
-                              _isPlaying ? _PlayerIcons.pause : _PlayerIcons.play,
+                          iconData: _isPlaying
+                              ? _PlayerIcons.pause
+                              : _PlayerIcons.play,
                           size: _isFullscreen ? 30 : 26,
                         ),
                       ),
@@ -1195,8 +1218,7 @@ child: _NexusIcon(
                               iconData: _PlayerIcons.more,
                               size: _isFullscreen ? 22 : 20,
                             ),
-                            if (widget.volumeBoost > 1.0 ||
-                                widget.playbackSpeedListenable.value != 1.0)
+                            if (_showMoreBadge)
                               Positioned(
                                 right: 2,
                                 top: 2,
@@ -1274,17 +1296,17 @@ child: _NexusIcon(
           children: [
             ListTile(
               leading: const Icon(Icons.skip_next, color: Colors.white),
-              title: const Text('设为片头结束点',
-                  style: TextStyle(color: Colors.white)),
-              subtitle: const Text('播放到片头结束时点击',
+              title:
+                  const Text('设为片头结束点', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('播放到片头结束时点击，本剧所有集自动跳过',
                   style: TextStyle(color: Colors.grey)),
               onTap: () => Navigator.pop(sheetContext, 'intro'),
             ),
             ListTile(
               leading: const Icon(Icons.skip_previous, color: Colors.white),
-              title: const Text('设为片尾开始点',
-                  style: TextStyle(color: Colors.white)),
-              subtitle: const Text('播放到片尾开始时点击',
+              title:
+                  const Text('设为片尾开始点', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('播放到片尾开始时点击，本剧所有集自动跳下一集',
                   style: TextStyle(color: Colors.grey)),
               onTap: () => Navigator.pop(sheetContext, 'outro'),
             ),
@@ -1473,9 +1495,15 @@ child: _NexusIcon(
               onTap: () {
                 setState(() {
                   _isLocked = !_isLocked;
-                  _controlsVisible = true;
+                  // 锁定时立即隐藏控制栏，仅保留无背景的锁图标
+                  _controlsVisible = !_isLocked;
                 });
-                _startHideTimer();
+                widget.onControlsVisibilityChanged(_controlsVisible);
+                if (_isLocked) {
+                  _hideTimer?.cancel();
+                } else {
+                  _startHideTimer();
+                }
                 // 点击反馈：明确提示当前锁定状态
                 final msg = _isLocked ? '已锁定屏幕' : '已解锁屏幕';
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -1488,21 +1516,11 @@ child: _NexusIcon(
                 );
               },
               behavior: HitTestBehavior.opaque,
-              child: Container(
+              child: Padding(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _isLocked
-                      ? NexusTheme.primary.withValues(alpha: 0.9)
-                      : Colors.black.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(24),
-                  border: _isLocked
-                      ? Border.all(
-                          color: NexusTheme.accent.withValues(alpha: 0.8),
-                          width: 1.5)
-                      : null,
-                ),
                 child: _NexusIcon(
-                  iconData: _isLocked ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
+                  iconData:
+                      _isLocked ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
                   size: 24,
                   color: Colors.white,
                 ),
@@ -1712,10 +1730,12 @@ class _MobileVideoProgressBarState extends State<_MobileVideoProgressBar> {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: Colors.white,
-                            border: Border.all(color: NexusTheme.primary, width: 2.5),
+                            border: Border.all(
+                                color: NexusTheme.primary, width: 2.5),
                             boxShadow: [
                               BoxShadow(
-                                color: NexusTheme.primary.withValues(alpha: 0.6),
+                                color:
+                                    NexusTheme.primary.withValues(alpha: 0.6),
                                 blurRadius: 10,
                                 spreadRadius: 2,
                               ),

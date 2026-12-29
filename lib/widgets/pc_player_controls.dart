@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -20,6 +21,7 @@ class _PlayerIcons {
   static const IconData lockOpen = Icons.lock_open_rounded;
   static const IconData fullscreen = Icons.fullscreen_rounded;
   static const IconData fullscreenExit = Icons.fullscreen_exit_rounded;
+  static const IconData webFullscreen = Icons.crop_free_rounded;
   static const IconData volumeOff = Icons.volume_off_rounded;
   static const IconData volumeDown = Icons.volume_down_rounded;
   static const IconData volumeUp = Icons.volume_up_rounded;
@@ -79,7 +81,7 @@ class HoverButton extends StatefulWidget {
     super.key,
     required this.child,
     required this.onTap,
-    this.padding = const EdgeInsets.all(8),
+    this.padding = const EdgeInsets.all(7),
   });
 
   @override
@@ -101,9 +103,15 @@ class _HoverButtonState extends State<HoverButton> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           padding: widget.padding,
-          decoration: NexusTheme.glassCircle(hovered: _isHovering),
+          // 参照手机端：默认完全透明，仅在鼠标悬停时淡显轻微圆形高亮
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _isHovering
+                ? Colors.white.withValues(alpha: 0.16)
+                : Colors.transparent,
+          ),
           child: AnimatedScale(
-            scale: _isHovering ? 1.08 : 1.0,
+            scale: _isHovering ? 1.06 : 1.0,
             duration: const Duration(milliseconds: 150),
             child: widget.child,
           ),
@@ -120,8 +128,10 @@ class PCPlayerControls extends StatefulWidget {
   final VoidCallback? onNextEpisode;
   final VoidCallback? onPrevEpisode;
   final VoidCallback? onPause;
+
   /// 用户主动 seek 的登记回调（融合版，避免被广告回退检测误判）
   final void Function(Duration position)? onUserSeek;
+
   /// 片头/片尾跳过设置入口（融合版）
   final VoidCallback? onSetIntroEnd;
   final VoidCallback? onSetOutroStart;
@@ -133,6 +143,7 @@ class PCPlayerControls extends StatefulWidget {
   final int? currentEpisodeIndex;
   final int? totalEpisodes;
   final String? sourceName;
+
   /// 宽屏模式切换（B 站式：隐藏下方信息区）
   final ValueChanged<bool>? onWideScreenChanged;
   final Function(bool isWebFullscreen)? onWebFullscreenChanged;
@@ -141,9 +152,11 @@ class PCPlayerControls extends StatefulWidget {
   final bool live;
   final ValueNotifier<double> playbackSpeedListenable;
   final Future<void> Function(double speed) onSetSpeed;
+
   /// 音量增强倍率（1.0~3.0）
   final double volumeBoost;
   final Future<void> Function(double boost) onSetVolumeBoost;
+
   /// 基础音量（0~100）
   final double baseVolume;
   final Future<void> Function(double volume) onSetBaseVolume;
@@ -196,28 +209,38 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   StreamSubscription? _positionSubscription;
   bool _isFullscreen = false;
   bool _isWebFullscreen = false;
-  bool _showSpeedMenu = false;
-  final GlobalKey _speedButtonKey = GlobalKey();
-  bool _isHoveringSpeedButton = false;
-  bool _isHoveringSpeedMenu = false;
+
+  /// 锁屏状态：锁定后隐藏所有控件并屏蔽手势，仅保留右侧居中的解锁图标
+  bool _isLocked = false;
+
+  /// 手机端同款「更多」设置面板（倍速 / 音量增强 / 折叠的桌面功能）
+  bool _showMoreMenu = false;
+
+  /// 「更多」蓝点仅在设置刚变更时短暂提示，不常驻
+  bool _showMoreBadge = false;
+  Timer? _moreBadgeTimer;
+
+  /// 键盘/滚轮调节音量时的临时 HUD
+  bool _showVolumeHud = false;
+  Timer? _volumeHudTimer;
+
+  /// 锁屏提示条（短暂显示）
+  String? _statusHint;
+  Timer? _statusHintTimer;
+
+  /// 独立音量按钮的悬停竖向滑块
   bool _showVolumeMenu = false;
   final GlobalKey _volumeButtonKey = GlobalKey();
   bool _isHoveringVolumeButton = false;
   bool _isHoveringVolumeMenu = false;
-  double _volumeBeforeMute = 1.0;
   Timer? _volumeMenuHideTimer;
+  double _volumeBeforeMute = 100.0;
   final FocusNode _focusNode = FocusNode();
   bool _alwaysOnTop = false;
   bool _isWide = false;
 
   // 全局快捷键：焦点被画面或按钮抢走时，空格键仍然可以控制播放/暂停
   late final bool Function(KeyEvent event) _globalKeyHandler = _handleGlobalKey;
-
-  bool _showBoostMenu = false;
-  final GlobalKey _boostButtonKey = GlobalKey();
-  bool _isHoveringBoostButton = false;
-  bool _isHoveringBoostMenu = false;
-  Timer? _boostMenuHideTimer;
 
   @override
   void initState() {
@@ -296,8 +319,10 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _volumeHudTimer?.cancel();
+    _moreBadgeTimer?.cancel();
+    _statusHintTimer?.cancel();
     _volumeMenuHideTimer?.cancel();
-    _boostMenuHideTimer?.cancel();
     _playingSubscription?.cancel();
     _positionSubscription?.cancel();
     HardwareKeyboard.instance.removeHandler(_globalKeyHandler);
@@ -307,10 +332,9 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
 
   void _startHideTimer() {
     _hideTimer?.cancel();
-    // 如果倍速菜单或音量菜单正在显示或鼠标悬停在按钮/菜单上，不启动隐藏定时器
-    if (_showSpeedMenu ||
-        _isHoveringSpeedButton ||
-        _isHoveringSpeedMenu ||
+    // 「更多」面板、音量滑块悬停或锁屏时，不自动隐藏控件
+    if (_showMoreMenu ||
+        _isLocked ||
         _showVolumeMenu ||
         _isHoveringVolumeButton ||
         _isHoveringVolumeMenu) {
@@ -338,6 +362,51 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     });
   }
 
+  /// 「更多」蓝点短暂提示后自动消失
+  void _showMoreBadgeTemporarily() {
+    _moreBadgeTimer?.cancel();
+    setState(() => _showMoreBadge = true);
+    _moreBadgeTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _showMoreBadge = false);
+    });
+  }
+
+  void _showStatusHint(String message) {
+    _statusHintTimer?.cancel();
+    setState(() => _statusHint = message);
+    _statusHintTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _statusHint = null);
+    });
+  }
+
+  /// 锁定/解锁画面：锁定后立即隐藏控件，仅保留右侧居中的无背景锁图标
+  void _toggleLock() {
+    setState(() {
+      _isLocked = !_isLocked;
+      _controlsVisible = !_isLocked;
+      if (_isLocked) _showMoreMenu = false;
+    });
+    if (_isLocked) {
+      _hideTimer?.cancel();
+    } else {
+      _startHideTimer();
+    }
+    _showStatusHint(_isLocked ? '已锁定屏幕' : '已解锁屏幕');
+  }
+
+  /// 鼠标滚轮调节音量（上滚增大、下滚减小）
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || _isLocked) return;
+    final delta = event.scrollDelta.dy;
+    if (delta == 0) return;
+    final step = delta < 0 ? 5.0 : -5.0;
+    final next = (widget.baseVolume + step).clamp(0.0, 100.0);
+    widget.onSetBaseVolume(next);
+    setState(() {});
+    _showVolumeHudTemporarily();
+    _onUserInteraction();
+  }
+
   void _onUserInteraction() {
     setState(() {
       _controlsVisible = true;
@@ -350,30 +419,16 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     });
   }
 
-  void _showVolumeMenuTemporarily() {
-    // 取消之前的定时器
-    _volumeMenuHideTimer?.cancel();
-
-    // 显示音量条
-    setState(() {
-      _showVolumeMenu = true;
-    });
-
-    // 1秒后自动隐藏
-    _volumeMenuHideTimer = Timer(const Duration(seconds: 1), () {
-      if (mounted && !_isHoveringVolumeButton && !_isHoveringVolumeMenu) {
-        setState(() {
-          _showVolumeMenu = false;
-        });
-      }
+  void _showVolumeHudTemporarily() {
+    _volumeHudTimer?.cancel();
+    setState(() => _showVolumeHud = true);
+    _volumeHudTimer = Timer(const Duration(seconds: 1), () {
+      if (mounted) setState(() => _showVolumeHud = false);
     });
   }
 
   void _onBlankAreaTap() {
-    // live 模式下不响应空白区域点击
-    if (widget.live) {
-      return;
-    }
+    if (_isLocked || widget.live) return;
     // 单击空白区域切换播放/暂停
     if (widget.player.state.playing) {
       widget.player.pause();
@@ -385,6 +440,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   }
 
   void _onBlankAreaDoubleTap() {
+    if (_isLocked) return;
     // 双击空白区域切换全屏
     // 如果在网页全屏模式，先切换到真全屏
     if (_isWebFullscreen && !_isFullscreen) {
@@ -411,7 +467,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   }
 
   void _onSwipeStart(DragStartDetails details) {
-    if (!mounted || widget.live) return;
+    if (!mounted || _isLocked || widget.live) return;
 
     setState(() {
       _isSeekingViaSwipe = true;
@@ -424,7 +480,13 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   }
 
   void _onSwipeUpdate(DragUpdateDetails details) {
-    if (!mounted || !_isSeekingViaSwipe || _screenSize == null || widget.live) return;
+    if (!mounted ||
+        _isLocked ||
+        !_isSeekingViaSwipe ||
+        _screenSize == null ||
+        widget.live) {
+      return;
+    }
 
     final screenWidth = _screenSize!.width;
     final swipeDistance = details.globalPosition.dx - _swipeStartX;
@@ -444,7 +506,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   }
 
   void _onSwipeEnd(DragEndDetails details) {
-    if (!mounted || !_isSeekingViaSwipe || widget.live) return;
+    if (!mounted || _isLocked || !_isSeekingViaSwipe || widget.live) return;
 
     if (_dragPosition != null) {
       widget.onUserSeek?.call(_dragPosition!);
@@ -512,7 +574,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     if (event.logicalKey != LogicalKeyboardKey.space) return false;
     // 空格键由全局监听器统一处理，不依赖播放器是否持有焦点
     // 菜单弹出时不响应空格键
-    if (_showSpeedMenu || _showVolumeMenu || _showBoostMenu) return false;
+    if (_isLocked || _showMoreMenu) return false;
     // 输入框获得焦点时不拦截空格
     final focusWidget = FocusManager.instance.primaryFocus?.context?.widget;
     if (focusWidget is EditableText) {
@@ -552,6 +614,14 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     // 只处理按键按下事件
     if (event is KeyDownEvent) {
+      // 锁屏时 ESC 可解锁，其余快捷键屏蔽以避免误操作
+      if (_isLocked) {
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          _toggleLock();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      }
       // ESC 键退出全屏（真全屏 / 网页全屏都支持，并实时查询状态避免焦点不同步）
       if (event.logicalKey == LogicalKeyboardKey.escape) {
         final nativeFullscreen = widget.state.isFullscreen();
@@ -613,7 +683,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
         widget.onSetBaseVolume(newVolume);
         // 显示控制栏和音量条
         _onUserInteraction();
-        _showVolumeMenuTemporarily();
+        _showVolumeHudTemporarily();
         return KeyEventResult.handled;
       }
       // 下方向键减少音量 10%
@@ -622,7 +692,7 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
         widget.onSetBaseVolume(newVolume);
         // 显示控制栏和音量条
         _onUserInteraction();
-        _showVolumeMenuTemporarily();
+        _showVolumeHudTemporarily();
         return KeyEventResult.handled;
       }
     }
@@ -639,799 +709,815 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     // 使用网页全屏或真全屏的样式
     final effectiveFullscreen = _isWebFullscreen || _isFullscreen;
 
-    return Focus(
-      focusNode: _focusNode,
-      onKeyEvent: _handleKeyEvent,
-      child: MouseRegion(
-        cursor: (effectiveFullscreen && !_controlsVisible)
-            ? SystemMouseCursors.none
-            : SystemMouseCursors.basic,
-        onEnter: (_) {
-          // 鼠标进入时显示控制栏并启动隐藏定时器
-          if (!_controlsVisible) {
-            setState(() {
-              _controlsVisible = true;
-            });
-          }
-          _startHideTimer();
-        },
-        onHover: (_) {
-          // 鼠标移动时重置隐藏定时器
-          if (!_controlsVisible) {
-            setState(() {
-              _controlsVisible = true;
-            });
-          }
-          _startHideTimer();
-        },
-        onExit: (_) {
-          // 鼠标移出时立即隐藏控制栏，但如果菜单正在显示或鼠标在按钮/菜单上则不隐藏
-          _hideTimer?.cancel();
-          if (_controlsVisible &&
-              !_showSpeedMenu &&
-              !_isHoveringSpeedButton &&
-              !_isHoveringSpeedMenu &&
-              !_showVolumeMenu &&
-              !_isHoveringVolumeButton &&
-              !_isHoveringVolumeMenu) {
-            setState(() {
-              _controlsVisible = false;
-            });
-          }
-        },
-        child: Stack(
-          children: [
-            // 背景层 - 处理滑动手势
-            Positioned.fill(
-              child: GestureDetector(
-                onHorizontalDragStart: _onSwipeStart,
-                onHorizontalDragUpdate: _onSwipeUpdate,
-                onHorizontalDragEnd: _onSwipeEnd,
-                onTap: _onBlankAreaTap,
-                onDoubleTap: _onBlankAreaDoubleTap,
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  color: Colors.transparent,
-                ),
-              ),
-            ),
-            // 顶部渐变背景 - 从上往下（半透明黑色到完全透明）
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
+    return Listener(
+      onPointerSignal: _onPointerSignal,
+      child: Focus(
+        focusNode: _focusNode,
+        onKeyEvent: _handleKeyEvent,
+        child: MouseRegion(
+          cursor: (effectiveFullscreen && !_controlsVisible)
+              ? SystemMouseCursors.none
+              : SystemMouseCursors.basic,
+          onEnter: (_) {
+            // 锁屏时不响应鼠标显隐；否则显示控制栏并启动隐藏定时器
+            if (_isLocked) return;
+            if (!_controlsVisible) {
+              setState(() {
+                _controlsVisible = true;
+              });
+            }
+            _startHideTimer();
+          },
+          onHover: (_) {
+            if (_isLocked) return;
+            if (!_controlsVisible) {
+              setState(() {
+                _controlsVisible = true;
+              });
+            }
+            _startHideTimer();
+          },
+          onExit: (_) {
+            // 鼠标移出时立即隐藏控制栏；「更多」面板打开或锁屏时保持状态
+            _hideTimer?.cancel();
+            if (_controlsVisible && !_showMoreMenu && !_isLocked) {
+              setState(() {
+                _controlsVisible = false;
+              });
+            }
+          },
+          child: Stack(
+            children: [
+              // 背景层 - 处理滑动手势
+              Positioned.fill(
+                child: GestureDetector(
+                  onHorizontalDragStart: _onSwipeStart,
+                  onHorizontalDragUpdate: _onSwipeUpdate,
+                  onHorizontalDragEnd: _onSwipeEnd,
+                  onTap: _onBlankAreaTap,
+                  onDoubleTap: _onBlankAreaDoubleTap,
+                  behavior: HitTestBehavior.opaque,
                   child: Container(
-                    height: effectiveFullscreen ? 120 : 80,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.6),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
+                    color: Colors.transparent,
                   ),
                 ),
               ),
-            ),
-            // 底部渐变背景 - 从下往上（半透明黑色到完全透明）
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  child: Container(
-                    height: effectiveFullscreen ? 140 : 100,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.6),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // 顶部返回按钮
-            Positioned(
-              top: effectiveFullscreen ? 8 : 4,
-              left: effectiveFullscreen ? 16.0 : 8.0,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: HoverButton(
-                    onTap: () async {
-                      _onUserInteraction();
-                      if (_isFullscreen) {
-                        _toggleFullscreen();
-                      } else if (_isWebFullscreen) {
-                        _toggleWebFullscreen();
-                      } else {
-                        widget.onBackPressed?.call();
-                      }
-                    },
-                    child: _NexusIcon(
-                      iconData: _PlayerIcons.back,
-                      color: Colors.white,
-                      size: effectiveFullscreen ? 24 : 20,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // 顶部快捷按钮：沿用原项目分配（片头/片尾设置 + 窗口置顶），
-            // 电脑端已移除投屏控件，其他端保持不变。
-            Positioned(
-              top: effectiveFullscreen ? 8 : 4,
-              right: effectiveFullscreen ? 16.0 : 8.0,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // 片头/片尾设置：原项目放在顶部快捷区，底部控件栏不再重复
-                      if (!widget.live)
-                        HoverButton(
-                          padding: const EdgeInsets.all(6),
-                          onTap: () {
-                            _onUserInteraction();
-                            _showSkipPointsMenu();
-                          },
-                          child: Tooltip(
-                            message: '片头/片尾设置',
-                            child: _NexusIcon(
-                              iconData: _PlayerIcons.skipEnd,
-                              color: Colors.white,
-                              size: effectiveFullscreen ? 22 : 18,
-                            ),
-                          ),
-                        ),
-                      // 窗口置顶：方便边看视频边操作其它窗口
-                      if (DesktopWindowService.isSupported)
-                        HoverButton(
-                          padding: const EdgeInsets.all(6),
-                          onTap: _toggleAlwaysOnTop,
-                          child: Tooltip(
-                            message: _alwaysOnTop ? '取消窗口置顶' : '窗口置顶',
-                            child: _NexusIcon(
-                              iconData: _alwaysOnTop ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
-                              color: _alwaysOnTop ? NexusTheme.accent : Colors.white,
-                              size: effectiveFullscreen ? 22 : 18,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            // 全屏时顶部显示视频标题（B 站式）
-            if (effectiveFullscreen)
+              // 顶部渐变背景 - 从上往下（半透明黑色到完全透明）
               Positioned(
-                top: effectiveFullscreen ? 14 : 8,
-                left: 60,
+                top: 0,
+                left: 0,
+                right: 0,
                 child: AnimatedOpacity(
-                  opacity: _controlsVisible ? 1.0 : 0.0,
+                  opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
                   duration: const Duration(milliseconds: 200),
                   child: IgnorePointer(
-                    child: Text(
-                      widget.videoTitle ?? '',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                    child: Container(
+                      height: effectiveFullscreen ? 120 : 80,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            NexusTheme.playerScrimTop,
+                            Colors.transparent,
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            // 中央播放/暂停按钮 - 暂停时始终显示
-            Positioned.fill(
-              child: Center(
+              // 底部渐变背景 - 从下往上（半透明黑色到完全透明）
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
                 child: AnimatedOpacity(
-                  opacity: (!widget.player.state.playing || _controlsVisible)
-                      ? 1.0
-                      : 0.0,
+                  opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
                   duration: const Duration(milliseconds: 200),
                   child: IgnorePointer(
-                    ignoring: widget.player.state.playing && !_controlsVisible,
-                    child: _CenterPlayButton(
-                      isPlaying: widget.player.state.playing,
-                      isFullscreen: effectiveFullscreen,
-                      onTap: () {
+                    child: Container(
+                      height: effectiveFullscreen ? 140 : 100,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            NexusTheme.playerScrimBottom,
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // 顶部返回按钮
+              Positioned(
+                top: effectiveFullscreen ? 8 : 4,
+                left: effectiveFullscreen ? 16.0 : 8.0,
+                child: AnimatedOpacity(
+                  opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible || _isLocked,
+                    child: HoverButton(
+                      onTap: () async {
                         _onUserInteraction();
-                        if (widget.player.state.playing) {
-                          widget.player.pause();
-                          widget.onPause?.call();
+                        if (_isFullscreen) {
+                          _toggleFullscreen();
+                        } else if (_isWebFullscreen) {
+                          _toggleWebFullscreen();
                         } else {
-                          widget.player.play();
+                          widget.onBackPressed?.call();
                         }
                       },
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // 进度条
-            Positioned(
-              bottom: effectiveFullscreen ? 58.0 : 42.0,
-              left: 0,
-              right: 0,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: Container(
-                    height: 24,
-                    margin: const EdgeInsets.symmetric(horizontal: 16),
-                    child: CustomVideoProgressBar(
-                      player: widget.player,
-                      onUserSeek: widget.onUserSeek,
-                      onDragStart: _onSeekStart,
-                      onDragEnd: _onSeekEnd,
-                      onDragUpdate: () {
-                        if (!_controlsVisible) {
-                          setState(() {
-                            _controlsVisible = true;
-                          });
-                        }
-                        _hideTimer?.cancel();
-                      },
-                      onPositionUpdate: (duration) {
-                        setState(() {
-                          _dragPosition = duration;
-                        });
-                      },
-                      dragPosition: _dragPosition,
-                      isSeekingViaSwipe: _isSeekingViaSwipe,
-                      live: widget.live,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // 底部控制栏（B 站式：进度条独立一行 + 单行控件栏）
-            Positioned(
-              bottom: effectiveFullscreen ? 4.0 : 0.0,
-              left: 0,
-              right: 0,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: GestureDetector(
-                    onTap: () {},
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        left: effectiveFullscreen ? 16.0 : 8.0,
-                        right: effectiveFullscreen ? 16.0 : 8.0,
-                        bottom: effectiveFullscreen ? 8.0 : 4.0,
+                      child: _NexusIcon(
+                        iconData: _PlayerIcons.back,
+                        color: Colors.white,
+                        size: effectiveFullscreen ? 24 : 20,
                       ),
-                      child: Row(
-                        children: [
-                          // ===== 左组：上一集 / 播放暂停 / 下一集 / 时间 =====
-                          if (!widget.live)
-                            HoverButton(
-                              onTap: () {
-                                _onUserInteraction();
-                                widget.onPrevEpisode?.call();
-                              },
+                    ),
+                  ),
+                ),
+              ),
+              // 锁屏控件：画面右侧垂直居中、无背景填充，锁定时常显以便解锁
+              Positioned(
+                right: effectiveFullscreen ? 16.0 : 12.0,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: AnimatedOpacity(
+                    opacity: (_isLocked || _controlsVisible) ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: IgnorePointer(
+                      ignoring: !_isLocked && !_controlsVisible,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: _toggleLock,
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Tooltip(
+                              message: _isLocked ? '解锁屏幕' : '锁定屏幕',
                               child: _NexusIcon(
-                                iconData: _PlayerIcons.prev,
+                                iconData: _isLocked
+                                    ? _PlayerIcons.lock
+                                    : _PlayerIcons.lockOpen,
                                 color: Colors.white,
-                                size: effectiveFullscreen ? 24 : 20,
+                                size: effectiveFullscreen ? 24 : 22,
                               ),
-                            ),
-                          HoverButton(
-                            onTap: () {
-                              _onUserInteraction();
-                              if (widget.player.state.playing) {
-                                widget.player.pause();
-                                widget.onPause?.call();
-                              } else {
-                                widget.player.play();
-                              }
-                            },
-                            child: _NexusIcon(
-                              iconData: _PlayerIcon.pause(widget.player.state.playing),
-                              color: Colors.white,
-                              size: effectiveFullscreen ? 28 : 24,
                             ),
                           ),
-                          if (!widget.isLastEpisode && !widget.live)
-                            HoverButton(
-                              onTap: () {
-                                _onUserInteraction();
-                                widget.onNextEpisode?.call();
-                              },
-                              child: _NexusIcon(
-                                iconData: _PlayerIcons.next,
-                                color: Colors.white,
-                                size: effectiveFullscreen ? 28 : 24,
-                              ),
-                            ),
-                          // 时间紧跟播放按钮（B 站式）
-                          if (!widget.live) _buildPositionIndicator(),
-                          // ===== 音量：hover 竖向滑块 =====
-                          MouseRegion(
-                            key: _volumeButtonKey,
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) {
-                              setState(() {
-                                _isHoveringVolumeButton = true;
-                                _showVolumeMenu = true;
-                                _controlsVisible = true;
-                              });
-                              _hideTimer?.cancel();
-                            },
-                            onExit: (_) {
-                              setState(() {
-                                _isHoveringVolumeButton = false;
-                              });
-                              Future.delayed(const Duration(milliseconds: 100), () {
-                                if (mounted &&
-                                    !_isHoveringVolumeButton &&
-                                    !_isHoveringVolumeMenu) {
-                                  setState(() {
-                                    _showVolumeMenu = false;
-                                  });
-                                  _startHideTimer();
-                                }
-                              });
-                            },
-                            child: GestureDetector(
-                              onTap: () {
-                                _onUserInteraction();
-                                final currentVolume = widget.baseVolume;
-                                if (currentVolume > 0) {
-                                  _volumeBeforeMute = currentVolume;
-                                  widget.onSetBaseVolume(0);
-                                } else {
-                                  widget.onSetBaseVolume(_volumeBeforeMute);
-                                }
-                                setState(() {});
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: _isHoveringVolumeButton
-                                    ? BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: Colors.grey.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // 全屏时顶部显示视频标题（B 站式）
+              if (effectiveFullscreen)
+                Positioned(
+                  top: effectiveFullscreen ? 14 : 8,
+                  left: 60,
+                  child: AnimatedOpacity(
+                    opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: IgnorePointer(
+                      child: Text(
+                        widget.videoTitle ?? '',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              // 中央播放按钮：仅在暂停/开始播放时显示手机端同款圆形磨砂按钮，
+              // 播放中完全隐藏，避免裸白图标压住字幕与画面。
+              if (!_isLocked && !widget.player.state.playing)
+                Positioned.fill(
+                  child: Center(
+                    child: AnimatedOpacity(
+                      opacity: 1.0,
+                      duration: const Duration(milliseconds: 200),
+                      child: _CenterPlayButton(
+                        isFullscreen: effectiveFullscreen,
+                        onTap: () {
+                          _onUserInteraction();
+                          widget.player.play();
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              // 进度条
+              Positioned(
+                bottom: effectiveFullscreen ? 58.0 : 52.0,
+                left: 0,
+                right: 0,
+                child: AnimatedOpacity(
+                  opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible || _isLocked,
+                    child: Container(
+                      height: 24,
+                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      child: CustomVideoProgressBar(
+                        player: widget.player,
+                        onUserSeek: widget.onUserSeek,
+                        onDragStart: _onSeekStart,
+                        onDragEnd: _onSeekEnd,
+                        onDragUpdate: () {
+                          if (!_controlsVisible) {
+                            setState(() {
+                              _controlsVisible = true;
+                            });
+                          }
+                          _hideTimer?.cancel();
+                        },
+                        onPositionUpdate: (duration) {
+                          setState(() {
+                            _dragPosition = duration;
+                          });
+                        },
+                        dragPosition: _dragPosition,
+                        isSeekingViaSwipe: _isSeekingViaSwipe,
+                        live: widget.live,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // 底部控制栏：参照手机端单行紧凑布局，窄窗口自动折叠次要入口到「更多」
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: AnimatedOpacity(
+                  opacity: (_controlsVisible && !_isLocked) ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible || _isLocked,
+                    child: GestureDetector(
+                      onTap: () {},
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: effectiveFullscreen ? 16.0 : 10.0,
+                          right: effectiveFullscreen ? 16.0 : 10.0,
+                          bottom: effectiveFullscreen ? 10.0 : 8.0,
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth;
+                            // 窄窗口自动折叠桌面专属快捷入口，保证任何宽度都不裁切
+                            final compact = width < 720;
+                            final narrow = width < 420;
+                            final iconSize = effectiveFullscreen ? 24.0 : 22.0;
+                            final position =
+                                _dragPosition ?? widget.player.state.position;
+                            final duration = widget.player.state.duration;
+
+                            Widget controlIcon(
+                              IconData icon,
+                              VoidCallback onTap, {
+                              String? tooltip,
+                              Color? color,
+                              double size = 22,
+                            }) {
+                              return HoverButton(
+                                onTap: onTap,
+                                child: tooltip == null
+                                    ? _NexusIcon(
+                                        iconData: icon,
+                                        color: color ?? Colors.white,
+                                        size: size,
                                       )
-                                    : null,
-                                child: _NexusIcon(
-                                  iconData: _PlayerIcon.volume(widget.baseVolume),
-                                  color: Colors.white,
-                                  size: effectiveFullscreen ? 22 : 20,
+                                    : Tooltip(
+                                        message: tooltip,
+                                        child: _NexusIcon(
+                                          iconData: icon,
+                                          color: color ?? Colors.white,
+                                          size: size,
+                                        ),
+                                      ),
+                              );
+                            }
+
+                            return Row(
+                              children: [
+                                // 左组：与手机端一致（上一集 / 播放暂停 / 下一集 / 时间）
+                                if (!widget.live)
+                                  controlIcon(
+                                    _PlayerIcons.prev,
+                                    () {
+                                      _onUserInteraction();
+                                      widget.onPrevEpisode?.call();
+                                    },
+                                    tooltip: '上一集',
+                                    size: narrow ? 20 : iconSize,
+                                  ),
+                                controlIcon(
+                                  _PlayerIcon.pause(
+                                      widget.player.state.playing),
+                                  _togglePlayPause,
+                                  tooltip:
+                                      widget.player.state.playing ? '暂停' : '播放',
+                                  size: narrow
+                                      ? 23
+                                      : (effectiveFullscreen ? 28 : 25),
                                 ),
-                              ),
-                            ),
-                          ),
-                          // ===== 音量增强 =====
-                          MouseRegion(
-                            key: _boostButtonKey,
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) {
-                              setState(() {
-                                _isHoveringBoostButton = true;
-                                _showBoostMenu = true;
-                                _controlsVisible = true;
-                              });
-                              _boostMenuHideTimer?.cancel();
-                            },
-                            onExit: (_) {
-                              setState(() {
-                                _isHoveringBoostButton = false;
-                              });
-                              Future.delayed(const Duration(milliseconds: 120), () {
-                                if (mounted &&
-                                    !_isHoveringBoostButton &&
-                                    !_isHoveringBoostMenu) {
-                                  setState(() {
-                                    _showBoostMenu = false;
-                                  });
-                                  _startHideTimer();
-                                }
-                              });
-                            },
-                            child: GestureDetector(
-                              onTap: () {
-                                _onUserInteraction();
-                                setState(() {
-                                  _showBoostMenu = !_showBoostMenu;
-                                });
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: widget.volumeBoost > 1.0
-                                    ? BoxDecoration(
+                                if (!widget.isLastEpisode && !widget.live)
+                                  controlIcon(
+                                    _PlayerIcons.next,
+                                    () {
+                                      _onUserInteraction();
+                                      widget.onNextEpisode?.call();
+                                    },
+                                    tooltip: '下一集',
+                                    size: narrow ? 20 : iconSize,
+                                  ),
+                                // 时间用 Expanded 吸收剩余空间，窄屏只显示当前时间，绝不挤压右侧按钮
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: widget.live
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 6,
+                                                height: 6,
+                                                decoration: const BoxDecoration(
+                                                  color: NexusTheme.accent,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              const Text(
+                                                '直播',
+                                                style: TextStyle(
+                                                  color: Colors.white70,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : Text(
+                                            narrow
+                                                ? _formatDuration(position)
+                                                : '${_formatDuration(position)} / ${_formatDuration(duration)}',
+                                            style: TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: narrow ? 11 : 12,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                  ),
+                                ),
+                                // 独立音量入口：悬停即显竖向滑块，点击静音/恢复，滚轮也可调节
+                                MouseRegion(
+                                  key: _volumeButtonKey,
+                                  cursor: SystemMouseCursors.click,
+                                  onEnter: (_) {
+                                    setState(() {
+                                      _isHoveringVolumeButton = true;
+                                      _showVolumeMenu = true;
+                                      _controlsVisible = true;
+                                    });
+                                    _hideTimer?.cancel();
+                                  },
+                                  onExit: (_) {
+                                    setState(
+                                        () => _isHoveringVolumeButton = false);
+                                    Future.delayed(
+                                        const Duration(milliseconds: 120), () {
+                                      if (mounted &&
+                                          !_isHoveringVolumeButton &&
+                                          !_isHoveringVolumeMenu) {
+                                        setState(() => _showVolumeMenu = false);
+                                        _startHideTimer();
+                                      }
+                                    });
+                                  },
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      _onUserInteraction();
+                                      if (widget.baseVolume > 0) {
+                                        _volumeBeforeMute = widget.baseVolume;
+                                        widget.onSetBaseVolume(0);
+                                      } else {
+                                        widget
+                                            .onSetBaseVolume(_volumeBeforeMute);
+                                      }
+                                      setState(() {});
+                                    },
+                                    child: Container(
+                                      padding: EdgeInsets.all(narrow ? 6 : 7),
+                                      decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        color: NexusTheme.primary.withValues(alpha: 0.35),
-                                      )
-                                    : null,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    _NexusIcon(
-                                      iconData: _PlayerIcons.more,
-                                      color: widget.volumeBoost > 1.0
+                                        color: _isHoveringVolumeButton
+                                            ? Colors.white
+                                                .withValues(alpha: 0.16)
+                                            : Colors.transparent,
+                                      ),
+                                      child: Tooltip(
+                                        message: '音量（支持鼠标滚轮）',
+                                        child: _NexusIcon(
+                                          iconData: _PlayerIcon.volume(
+                                              widget.baseVolume),
+                                          color: Colors.white,
+                                          size: narrow ? 20 : iconSize,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                // 右组：宽窗口显示桌面专属快捷入口，窄窗口自动收进「更多」
+                                if (!compact) ...[
+                                  controlIcon(
+                                    Icons.aspect_ratio_rounded,
+                                    () {
+                                      _onUserInteraction();
+                                      setState(() => _isWide = !_isWide);
+                                      widget.onWideScreenChanged?.call(_isWide);
+                                    },
+                                    tooltip: _isWide ? '退出宽屏' : '宽屏',
+                                    color: _isWide
+                                        ? NexusTheme.accent
+                                        : Colors.white,
+                                    size: iconSize,
+                                  ),
+                                  if (!_isFullscreen)
+                                    controlIcon(
+                                      _PlayerIcons.webFullscreen,
+                                      () {
+                                        _onUserInteraction();
+                                        _toggleWebFullscreen();
+                                      },
+                                      tooltip:
+                                          _isWebFullscreen ? '退出网页全屏' : '网页全屏',
+                                      color: _isWebFullscreen
                                           ? NexusTheme.accent
                                           : Colors.white,
-                                      size: effectiveFullscreen ? 22 : 20,
+                                      size: iconSize,
                                     ),
-                                    if (widget.volumeBoost > 1.0)
-                                      Positioned(
-                                        right: -4,
-                                        bottom: -2,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 3, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: NexusTheme.primary,
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '${widget.volumeBoost.toStringAsFixed(1)}x',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
+                                ],
+                                if (!widget.live)
+                                  controlIcon(
+                                    _PlayerIcons.skipEnd,
+                                    () {
+                                      _onUserInteraction();
+                                      _showSkipPointsMenu();
+                                    },
+                                    tooltip: '片头/片尾设置（对本剧所有集生效）',
+                                    size: narrow ? 19 : iconSize,
+                                  ),
+                                // 更多：倍速 / 音量增强 / 折叠的桌面功能
+                                HoverButton(
+                                  onTap: () {
+                                    _onUserInteraction();
+                                    setState(
+                                        () => _showMoreMenu = !_showMoreMenu);
+                                  },
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      Tooltip(
+                                        message: '更多设置',
+                                        child: _NexusIcon(
+                                          iconData: _PlayerIcons.more,
+                                          color: _showMoreMenu
+                                              ? NexusTheme.accent
+                                              : Colors.white,
+                                          size: narrow ? 20 : iconSize,
+                                        ),
+                                      ),
+                                      if (_showMoreBadge)
+                                        Positioned(
+                                          right: 1,
+                                          top: 1,
+                                          child: Container(
+                                            width: 5,
+                                            height: 5,
+                                            decoration: const BoxDecoration(
+                                              color: NexusTheme.accent,
+                                              shape: BoxShape.circle,
                                             ),
                                           ),
                                         ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          // ===== 右组：倍速 / 宽屏 / 网页全屏 / 全屏（无投屏、无重复设置入口） =====
-                          MouseRegion(
-                            key: _speedButtonKey,
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) {
-                              setState(() {
-                                _isHoveringSpeedButton = true;
-                                _showSpeedMenu = true;
-                                _controlsVisible = true;
-                              });
-                              _hideTimer?.cancel();
-                            },
-                            onExit: (_) {
-                              setState(() {
-                                _isHoveringSpeedButton = false;
-                              });
-                              Future.delayed(const Duration(milliseconds: 100), () {
-                                if (mounted &&
-                                    !_isHoveringSpeedButton &&
-                                    !_isHoveringSpeedMenu) {
-                                  setState(() {
-                                    _showSpeedMenu = false;
-                                  });
-                                  _startHideTimer();
-                                }
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: _isHoveringSpeedButton
-                                  ? BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Colors.grey.withValues(alpha: 0.5),
-                                    )
-                                  : null,
-                              child: Text(
-                                '${widget.player.state.rate.toStringAsFixed(1)}x',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                controlIcon(
+                                  _isFullscreen
+                                      ? _PlayerIcons.fullscreenExit
+                                      : _PlayerIcons.fullscreen,
+                                  () {
+                                    _onUserInteraction();
+                                    _toggleFullscreen();
+                                  },
+                                  tooltip: _isFullscreen ? '退出全屏' : '全屏',
+                                  size: narrow
+                                      ? 22
+                                      : (effectiveFullscreen ? 27 : 24),
                                 ),
-                              ),
-                            ),
-                          ),
-                          HoverButton(
-                            onTap: () {
-                              _onUserInteraction();
-                              setState(() => _isWide = !_isWide);
-                              widget.onWideScreenChanged?.call(_isWide);
-                            },
-                            child: Tooltip(
-                              message: _isWide ? '退出宽屏' : '宽屏',
-                              child: _NexusIcon(
-                                iconData: Icons.aspect_ratio_rounded,
-                                color: _isWide ? NexusTheme.accent : Colors.white,
-                                size: effectiveFullscreen ? 24 : 20,
-                              ),
-                            ),
-                          ),
-                          // 网页全屏按钮（仅在非真全屏时显示）
-                          if (!_isFullscreen)
-                            HoverButton(
-                              onTap: () {
-                                _onUserInteraction();
-                                _toggleWebFullscreen();
-                              },
-                              child: _NexusIcon(
-                                iconData: _isWebFullscreen
-                                    ? _PlayerIcons.fullscreenExit
-                                    : _PlayerIcons.fullscreen,
-                                color: Colors.white,
-                                size: effectiveFullscreen ? 28 : 24,
-                              ),
-                            ),
-                          // 完全全屏按钮（仅在非网页全屏时显示）
-                          if (!_isWebFullscreen)
-                            HoverButton(
-                              onTap: () {
-                                _onUserInteraction();
-                                _toggleFullscreen();
-                              },
-                              child: _NexusIcon(
-                                iconData: _isFullscreen
-                                    ? _PlayerIcons.fullscreenExit
-                                    : _PlayerIcons.fullscreen,
-                                color: Colors.white,
-                                size: effectiveFullscreen ? 28 : 24,
-                              ),
-                            ),
-                        ],
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
+              // 点击面板外关闭「更多」
+              if (_showMoreMenu)
+                Positioned.fill(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _showMoreMenu = false),
+                    behavior: HitTestBehavior.translucent,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              if (_showMoreMenu) _buildMoreMenu(effectiveFullscreen),
+              if (_showVolumeMenu) _buildVolumeMenu(),
+              if (_showVolumeHud) _buildVolumeHud(),
+              if (_statusHint != null) _buildStatusHint(_statusHint!),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 手机端同款「更多」设置面板：倍速、音量、音量增强，以及窄窗口折叠的桌面功能
+  Widget _buildMoreMenu(bool effectiveFullscreen) {
+    // 以播放器自身宽度判断折叠状态，避免大屏上的小窗口错误显示完整按钮
+    final playerWidth =
+        context.size?.width ?? MediaQuery.of(context).size.width;
+    final maxPanelWidth = (playerWidth - 24).clamp(200.0, 360.0);
+    final panelWidth =
+        (effectiveFullscreen ? 320.0 : 288.0).clamp(200.0, maxPanelWidth);
+    final compact = playerWidth < 720;
+    final speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    final boosts = [1.0, 1.5, 2.0, 3.0];
+    final currentSpeed = widget.player.state.rate;
+
+    Widget chip(String label, bool selected, VoidCallback onTap) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected
+                  ? NexusTheme.accent.withValues(alpha: 0.18)
+                  : Colors.white.withValues(alpha: 0.07),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected ? NexusTheme.accent : Colors.transparent,
+              ),
             ),
-            // 倍速选择弹窗
-            if (_showSpeedMenu) _buildSpeedMenu(),
-            // 音量调节弹窗
-            if (_showVolumeMenu) _buildVolumeMenu(),
-            // 音量增强弹窗
-            if (_showBoostMenu) _buildBoostMenu(),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected
+                    ? NexusTheme.accent
+                    : Colors.white.withValues(alpha: 0.88),
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget optionRow(
+      IconData icon,
+      String title,
+      String trailing,
+      bool active,
+      VoidCallback onTap,
+    ) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: Colors.white70),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+              Text(
+                trailing,
+                style: TextStyle(
+                  color: active
+                      ? NexusTheme.accent
+                      : Colors.white.withValues(alpha: 0.5),
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Positioned(
+      right: effectiveFullscreen ? 16 : 10,
+      bottom: effectiveFullscreen ? 52 : 48,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          width: panelWidth,
+          padding: const EdgeInsets.all(14),
+          constraints: BoxConstraints(
+            maxHeight: (context.size?.height ?? 400) - 64,
+          ),
+          decoration: BoxDecoration(
+            color: const Color(0xF01C1C1E),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 20,
+              ),
+            ],
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!widget.live) ...[
+                  const Text(
+                    '播放速度',
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: speeds
+                        .map(
+                          (speed) => chip(
+                            '${speed}x',
+                            (speed - currentSpeed).abs() < 0.01,
+                            () {
+                              widget.onSetSpeed(speed);
+                              _showMoreBadgeTemporarily();
+                              setState(() {});
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                const Text(
+                  '音量增强',
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: boosts
+                      .map(
+                        (boost) => chip(
+                          boost == 1.0 ? '原始' : '${boost.toStringAsFixed(1)}x',
+                          (boost - widget.volumeBoost).abs() < 0.01,
+                          () {
+                            widget.onSetVolumeBoost(boost);
+                            _showMoreBadgeTemporarily();
+                            setState(() {});
+                          },
+                        ),
+                      )
+                      .toList(),
+                ),
+                const Divider(height: 1, color: Colors.white12),
+                const SizedBox(height: 2),
+                if (compact && !_isFullscreen)
+                  optionRow(
+                    Icons.aspect_ratio_rounded,
+                    '宽屏',
+                    _isWide ? '已开启' : '关闭',
+                    _isWide,
+                    () {
+                      _onUserInteraction();
+                      setState(() => _isWide = !_isWide);
+                      widget.onWideScreenChanged?.call(_isWide);
+                    },
+                  ),
+                if (compact && !_isFullscreen)
+                  optionRow(
+                    _PlayerIcons.webFullscreen,
+                    '网页全屏',
+                    _isWebFullscreen ? '已开启' : '关闭',
+                    _isWebFullscreen,
+                    () {
+                      setState(() => _showMoreMenu = false);
+                      _toggleWebFullscreen();
+                    },
+                  ),
+                if (DesktopWindowService.isSupported)
+                  optionRow(
+                    _alwaysOnTop ? _PlayerIcons.lock : _PlayerIcons.lockOpen,
+                    '窗口置顶',
+                    _alwaysOnTop ? '已开启' : '关闭',
+                    _alwaysOnTop,
+                    _toggleAlwaysOnTop,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 键盘上下键调节音量时的轻量提示条
+  Widget _buildVolumeHud() {
+    return Positioned(
+      right: 16,
+      bottom: 96,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xE6222222),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_PlayerIcon.volume(widget.baseVolume),
+                size: 16, color: Colors.white),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 90,
+              child: LinearProgressIndicator(
+                value: (widget.baseVolume / 100).clamp(0.0, 1.0),
+                backgroundColor: Colors.white.withValues(alpha: 0.2),
+                valueColor: AlwaysStoppedAnimation<Color>(NexusTheme.accent),
+                minHeight: 3,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${widget.baseVolume.round()}%',
+              style: const TextStyle(color: Colors.white, fontSize: 11),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSpeedMenu() {
-    final speeds = [0.5, 0.75, 1.0, 1.5, 2.0];
-    final currentSpeed = widget.player.state.rate;
-
-    // 获取速度按钮的位置
-    final RenderBox? renderBox =
-        _speedButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return const SizedBox.shrink();
-
-    final buttonPosition = renderBox.localToGlobal(Offset.zero);
-    final buttonSize = renderBox.size;
-
-    // 根据全屏状态调整弹窗大小
-    final effectiveFullscreen = _isWebFullscreen || _isFullscreen;
-    final menuWidth = effectiveFullscreen ? 120.0 : 90.0;
-    final itemHeight = effectiveFullscreen ? 48.0 : 36.0;
-    final menuHeight = speeds.length * itemHeight;
-    // 计算水平居中位置：按钮中心 - 弹框宽度的一半
-    final menuLeft =
-        buttonPosition.dx + (buttonSize.width / 2) - (menuWidth / 2);
-    // 计算垂直位置：按钮顶部 - 弹框高度 - 间距
-    final menuTop = buttonPosition.dy - menuHeight - (_isFullscreen ? 2 : 36);
-
-    return Positioned(
-      left: menuLeft,
-      top: menuTop,
-      child: MouseRegion(
-        onEnter: (_) {
-          setState(() {
-            _isHoveringSpeedMenu = true;
-          });
-          _hideTimer?.cancel();
-        },
-        onExit: (_) {
-          setState(() {
-            _isHoveringSpeedMenu = false;
-          });
-          // 延迟检查是否需要隐藏菜单
-          Future.delayed(const Duration(milliseconds: 100), () {
-            if (mounted && !_isHoveringSpeedButton && !_isHoveringSpeedMenu) {
-              setState(() {
-                _showSpeedMenu = false;
-              });
-              _startHideTimer();
-            }
-          });
-        },
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            width: menuWidth,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(effectiveFullscreen ? 8 : 6),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.1),
-                width: 1,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(effectiveFullscreen ? 8 : 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: speeds.map((speed) {
-                  final isSelected = (speed - currentSpeed).abs() < 0.01;
-                  return _SpeedMenuItem(
-                    speed: speed,
-                    isSelected: isSelected,
-                    isFullscreen: effectiveFullscreen,
-                    onTap: () {
-                      widget.onSetSpeed(speed);
-                      setState(() {
-                        _showSpeedMenu = false;
-                        _isHoveringSpeedMenu = false;
-                      });
-                      _startHideTimer();
-                    },
-                  );
-                }).toList(),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 音量增强倍率菜单：1x / 1.5x / 2x / 3x
-  Widget _buildBoostMenu() {
-    final boosts = [1.0, 1.5, 2.0, 3.0];
-    final RenderBox? renderBox =
-        _boostButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null) return const SizedBox.shrink();
-
-    final buttonPosition = renderBox.localToGlobal(Offset.zero);
-    final buttonSize = renderBox.size;
-    final effectiveFullscreen = _isWebFullscreen || _isFullscreen;
-    final menuWidth = effectiveFullscreen ? 96.0 : 84.0;
-    final itemHeight = effectiveFullscreen ? 42.0 : 34.0;
-    final headerHeight = 28.0;
-    final menuHeight = headerHeight + boosts.length * itemHeight;
-    final menuLeft =
-        buttonPosition.dx + (buttonSize.width / 2) - (menuWidth / 2);
-    final menuTop = buttonPosition.dy - menuHeight - (_isFullscreen ? 2 : 36);
-
-    return Positioned(
-      left: menuLeft,
-      top: menuTop,
-      child: MouseRegion(
-        onEnter: (_) {
-          setState(() => _isHoveringBoostMenu = true);
-          _boostMenuHideTimer?.cancel();
-        },
-        onExit: (_) {
-          setState(() => _isHoveringBoostMenu = false);
-          Future.delayed(const Duration(milliseconds: 120), () {
-            if (mounted && !_isHoveringBoostButton && !_isHoveringBoostMenu) {
-              setState(() => _showBoostMenu = false);
-              _startHideTimer();
-            }
-          });
-        },
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            width: menuWidth,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.9),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.1),
-                width: 1,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: headerHeight,
-                    child: Center(
-                      child: Text(
-                        '音量增强',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.7),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                  ),
-                  ...boosts.map((boost) {
-                    final selected = (boost - widget.volumeBoost).abs() < 0.01;
-                    return _SpeedMenuItem(
-                      speed: boost,
-                      isSelected: selected,
-                      isFullscreen: effectiveFullscreen,
-                      label: boost == 1.0 ? '原始' : '${boost.toStringAsFixed(1)}x',
-                      onTap: () {
-                        widget.onSetVolumeBoost(boost);
-                        setState(() => _showBoostMenu = false);
-                        _startHideTimer();
-                      },
-                    );
-                  }).toList(),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
+  /// 独立音量按钮悬停弹出的竖向音量滑块
   Widget _buildVolumeMenu() {
-    final currentVolume = widget.baseVolume;
-
-    // 获取音量按钮的位置
-    final RenderBox? renderBox =
+    final renderBox =
         _volumeButtonKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null) return const SizedBox.shrink();
 
     final buttonPosition = renderBox.localToGlobal(Offset.zero);
     final buttonSize = renderBox.size;
-
-    // 根据全屏状态调整弹窗大小 - 更高更瘦
+    const menuWidth = 40.0;
+    const menuHeight = 160.0;
+    final currentVolume = widget.baseVolume;
     final effectiveFullscreen = _isWebFullscreen || _isFullscreen;
-    final menuWidth = effectiveFullscreen ? 42.0 : 36.0;
-    final menuHeight = effectiveFullscreen ? 200.0 : 150.0;
-
-    // 计算水平居中位置：按钮中心 - 弹框宽度的一半
-    final menuLeft =
-        buttonPosition.dx + (buttonSize.width / 2) - (menuWidth / 2);
-    // 计算垂直位置：按钮顶部 - 弹框高度 - 间距
-    final menuTop = buttonPosition.dy - menuHeight - (_isFullscreen ? 2 : 36);
 
     return Positioned(
-      left: menuLeft,
-      top: menuTop,
+      left: buttonPosition.dx + buttonSize.width / 2 - menuWidth / 2,
+      top: buttonPosition.dy - menuHeight - (effectiveFullscreen ? 6 : 10),
       child: MouseRegion(
         onEnter: (_) {
-          setState(() {
-            _isHoveringVolumeMenu = true;
-          });
+          setState(() => _isHoveringVolumeMenu = true);
           _hideTimer?.cancel();
         },
         onExit: (_) {
-          setState(() {
-            _isHoveringVolumeMenu = false;
-          });
-          // 延迟检查是否需要隐藏菜单
-          Future.delayed(const Duration(milliseconds: 100), () {
+          setState(() => _isHoveringVolumeMenu = false);
+          Future.delayed(const Duration(milliseconds: 120), () {
             if (mounted && !_isHoveringVolumeButton && !_isHoveringVolumeMenu) {
-              setState(() {
-                _showVolumeMenu = false;
-              });
+              setState(() => _showVolumeMenu = false);
               _startHideTimer();
             }
           });
@@ -1442,99 +1528,71 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
             width: menuWidth,
             height: menuHeight,
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(effectiveFullscreen ? 8 : 6),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.1),
-                width: 1,
-              ),
+              color: const Color(0xF01C1C1E),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(effectiveFullscreen ? 8 : 6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // 音量百分比显示
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8.0),
-                    child: Text(
-                      '${currentVolume.round()}%',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: effectiveFullscreen ? 16 : 14,
-                        fontWeight: FontWeight.bold,
-                      ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    '${currentVolume.round()}%',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  // 垂直音量滑块
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 8.0, horizontal: 12.0),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          return GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onVerticalDragStart: (details) {
-                              final localY = details.localPosition.dy;
-                              final volume =
-                                  ((1 - (localY / constraints.maxHeight)) * 100)
-                                      .clamp(0.0, 100.0);
-                              widget.onSetBaseVolume(volume);
-                              setState(() {});
-                            },
-                            onVerticalDragUpdate: (details) {
-                              final localY = details.localPosition.dy;
-                              final volume =
-                                  ((1 - (localY / constraints.maxHeight)) * 100)
-                                      .clamp(0.0, 100.0);
-                              widget.onSetBaseVolume(volume);
-                              setState(() {});
-                            },
-                            onTapDown: (details) {
-                              final localY = details.localPosition.dy;
-                              final volume =
-                                  ((1 - (localY / constraints.maxHeight)) * 100)
-                                      .clamp(0.0, 100.0);
-                              widget.onSetBaseVolume(volume);
-                              setState(() {});
-                            },
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                // 背景轨道
-                                Container(
-                                  width: effectiveFullscreen ? 5 : 4,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(
-                                        effectiveFullscreen ? 2.5 : 2),
-                                    color: Colors.white.withValues(alpha: 0.3),
-                                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onVerticalDragStart: (details) =>
+                              _updateVerticalVolume(details.localPosition.dy,
+                                  constraints.maxHeight),
+                          onVerticalDragUpdate: (details) =>
+                              _updateVerticalVolume(details.localPosition.dy,
+                                  constraints.maxHeight),
+                          onTapDown: (details) => _updateVerticalVolume(
+                              details.localPosition.dy, constraints.maxHeight),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: 4,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(2),
+                                  color: Colors.white.withValues(alpha: 0.3),
                                 ),
-                                // 音量指示器
-                                Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: FractionallySizedBox(
-                                    heightFactor: currentVolume / 100,
-                                    child: Container(
-                                      width: effectiveFullscreen ? 5 : 4,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(
-                                            effectiveFullscreen ? 2.5 : 2),
-                                        color: Colors.red,
-                                      ),
+                              ),
+                              Align(
+                                alignment: Alignment.bottomCenter,
+                                child: FractionallySizedBox(
+                                  heightFactor:
+                                      (currentVolume / 100).clamp(0.0, 1.0),
+                                  child: Container(
+                                    width: 4,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(2),
+                                      color: NexusTheme.accent,
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1542,17 +1600,31 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
     );
   }
 
-  Widget _buildPositionIndicator() {
-    final position = _dragPosition ?? widget.player.state.position;
-    final duration = widget.player.state.duration;
+  void _updateVerticalVolume(double localY, double height) {
+    if (height <= 0) return;
+    final volume = ((1 - localY / height) * 100).clamp(0.0, 100.0);
+    widget.onSetBaseVolume(volume);
+    setState(() {});
+  }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-      child: Text(
-        '${_formatDuration(position)} / ${_formatDuration(duration)}',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
+  /// 锁屏/解锁等操作的短暂提示
+  Widget _buildStatusHint(String message) {
+    return Positioned(
+      bottom: 100,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xD91C1C1E),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          ),
+          child: Text(
+            message,
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
         ),
       ),
     );
@@ -1570,10 +1642,13 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('播放到片头结束时点「片头」，下次自动跳过',
+            Text('设置按「本剧」保存，对本剧所有分集生效并自动跳过',
                 style: TextStyle(color: Colors.grey, fontSize: 12)),
             SizedBox(height: 6),
-            Text('播放到片尾开始时点「片尾」，下次自动跳下一集',
+            Text('播放到片头结束时点「片头」，下次自动跳到正片',
+                style: TextStyle(color: Colors.grey, fontSize: 12)),
+            SizedBox(height: 6),
+            Text('播放到片尾开始时点「片尾」，之后自动跳下一集',
                 style: TextStyle(color: Colors.grey, fontSize: 12)),
           ],
         ),
@@ -1613,58 +1688,6 @@ class _PCPlayerControlsState extends State<PCPlayerControls> {
       return '$hours:${twoDigits(minutes)}:${twoDigits(seconds)}';
     }
     return '${twoDigits(minutes)}:${twoDigits(seconds)}';
-  }
-}
-
-// 倍速菜单项组件
-class _SpeedMenuItem extends StatefulWidget {
-  final double speed;
-  final bool isSelected;
-  final bool isFullscreen;
-  final VoidCallback onTap;
-  final String? label;
-
-  const _SpeedMenuItem({
-    required this.speed,
-    required this.isSelected,
-    required this.isFullscreen,
-    required this.onTap,
-    this.label,
-  });
-
-  @override
-  State<_SpeedMenuItem> createState() => _SpeedMenuItemState();
-}
-
-class _SpeedMenuItemState extends State<_SpeedMenuItem> {
-  bool _isHovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovering = true),
-      onExit: (_) => setState(() => _isHovering = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Container(
-          height: widget.isFullscreen ? 48.0 : 36.0,
-          color: _isHovering
-              ? Colors.white.withValues(alpha: 0.1)
-              : Colors.transparent,
-          alignment: Alignment.center,
-          child: Text(
-            widget.label ?? '${widget.speed}x',
-            style: TextStyle(
-              color: widget.isSelected ? NexusTheme.accent : Colors.white,
-              fontSize: widget.isFullscreen ? 14 : 12,
-              fontWeight:
-                  widget.isSelected ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -1742,64 +1765,74 @@ class _CustomVideoProgressBarState extends State<CustomVideoProgressBar> {
       cursor: widget.live ? MouseCursor.defer : SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: widget.live ? null : (details) {
-          _isDragging = true;
-          widget.onDragStart?.call();
-          _updateDragPosition(details.localPosition.dx, context);
-        },
-        onHorizontalDragUpdate: widget.live ? null : (details) {
-          if (_isDragging) {
-            widget.onDragUpdate?.call();
-            _updateDragPosition(details.localPosition.dx, context);
-          }
-        },
-        onHorizontalDragEnd: widget.live ? null : (details) async {
-          if (_isDragging) {
-            final seekPosition = Duration(
-                milliseconds: (_dragValue * duration.inMilliseconds).round());
-            
-            setState(() {
-              _isDragging = false;
-              _isSeeking = true; // 标记开始 seek
-            });
-            
-            widget.onUserSeek?.call(seekPosition);
-            
-            await widget.player.seek(seekPosition);
-            // seek 完成后，延迟一小段时间再允许位置更新，确保播放器状态已同步
-            await Future.delayed(const Duration(milliseconds: 100));
+        onHorizontalDragStart: widget.live
+            ? null
+            : (details) {
+                _isDragging = true;
+                widget.onDragStart?.call();
+                _updateDragPosition(details.localPosition.dx, context);
+              },
+        onHorizontalDragUpdate: widget.live
+            ? null
+            : (details) {
+                if (_isDragging) {
+                  widget.onDragUpdate?.call();
+                  _updateDragPosition(details.localPosition.dx, context);
+                }
+              },
+        onHorizontalDragEnd: widget.live
+            ? null
+            : (details) async {
+                if (_isDragging) {
+                  final seekPosition = Duration(
+                      milliseconds:
+                          (_dragValue * duration.inMilliseconds).round());
 
-            if (!mounted) return;
-            setState(() {
-              _isSeeking = false; // 标记 seek 完成
-            });
-            
-            widget.onDragEnd?.call();
-          }
-        },
-        onTapDown: widget.live ? null : (details) async {
-          widget.onDragStart?.call();
-          _updateDragPosition(details.localPosition.dx, context);
-          final seekPosition = Duration(
-              milliseconds: (_dragValue * duration.inMilliseconds).round());
-          
-          setState(() {
-            _isSeeking = true; // 标记开始 seek
-          });
-          
-          widget.onUserSeek?.call(seekPosition);
-          
-          await widget.player.seek(seekPosition);
-          // seek 完成后，延迟一小段时间再允许位置更新，确保播放器状态已同步
-          await Future.delayed(const Duration(milliseconds: 100));
+                  setState(() {
+                    _isDragging = false;
+                    _isSeeking = true; // 标记开始 seek
+                  });
 
-          if (!mounted) return;
-          setState(() {
-            _isSeeking = false; // 标记 seek 完成
-          });
-          
-          widget.onDragEnd?.call();
-        },
+                  widget.onUserSeek?.call(seekPosition);
+
+                  await widget.player.seek(seekPosition);
+                  // seek 完成后，延迟一小段时间再允许位置更新，确保播放器状态已同步
+                  await Future.delayed(const Duration(milliseconds: 100));
+
+                  if (!mounted) return;
+                  setState(() {
+                    _isSeeking = false; // 标记 seek 完成
+                  });
+
+                  widget.onDragEnd?.call();
+                }
+              },
+        onTapDown: widget.live
+            ? null
+            : (details) async {
+                widget.onDragStart?.call();
+                _updateDragPosition(details.localPosition.dx, context);
+                final seekPosition = Duration(
+                    milliseconds:
+                        (_dragValue * duration.inMilliseconds).round());
+
+                setState(() {
+                  _isSeeking = true; // 标记开始 seek
+                });
+
+                widget.onUserSeek?.call(seekPosition);
+
+                await widget.player.seek(seekPosition);
+                // seek 完成后，延迟一小段时间再允许位置更新，确保播放器状态已同步
+                await Future.delayed(const Duration(milliseconds: 100));
+
+                if (!mounted) return;
+                setState(() {
+                  _isSeeking = false; // 标记 seek 完成
+                });
+
+                widget.onDragEnd?.call();
+              },
         child: Container(
           height: 24,
           color: Colors.transparent,
@@ -1809,10 +1842,10 @@ class _CustomVideoProgressBarState extends State<CustomVideoProgressBar> {
                 final progressWidth = constraints.maxWidth;
                 final progressValue = value.clamp(0.0, 1.0);
                 final thumbPosition = (progressValue * progressWidth)
-                    .clamp(8.0, progressWidth - 8.0);
+                    .clamp(6.0, progressWidth - 6.0);
 
                 final trackHeight =
-                    (_isHoveringThumb || _isDragging) ? 7.0 : 5.0;
+                    (_isHoveringThumb || _isDragging) ? 5.0 : 3.0;
                 final trackTop = (24 - trackHeight) / 2;
                 return Stack(
                   clipBehavior: Clip.none,
@@ -1844,19 +1877,13 @@ class _CustomVideoProgressBarState extends State<CustomVideoProgressBar> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(trackHeight / 2),
                           gradient: NexusTheme.brandGradient,
-                          boxShadow: [
-                            BoxShadow(
-                              color: NexusTheme.primary.withValues(alpha: 0.5),
-                              blurRadius: 8,
-                            ),
-                          ],
                         ),
                       ),
                     ),
-                    // 可拖拽的圆形把手
+                    // 可拖拽的圆形把手（仅在悬停/拖拽时放大，平时轻量不抢眼）
                     Positioned(
-                      left: thumbPosition - 8,
-                      top: 4,
+                      left: thumbPosition - 6,
+                      top: 6,
                       child: MouseRegion(
                         onEnter: (_) => setState(() => _isHoveringThumb = true),
                         onExit: (_) => setState(() => _isHoveringThumb = false),
@@ -1868,22 +1895,15 @@ class _CustomVideoProgressBarState extends State<CustomVideoProgressBar> {
                               : 1.0,
                           duration: const Duration(milliseconds: 150),
                           child: Container(
-                            width: 16,
-                            height: 16,
+                            width: 12,
+                            height: 12,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: Colors.white,
                               border: Border.all(
-                                color: NexusTheme.primary,
-                                width: 2.5,
+                                color: NexusTheme.accent,
+                                width: 2,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: NexusTheme.primary.withValues(alpha: 0.6),
-                                  blurRadius: 10,
-                                  spreadRadius: 2,
-                                ),
-                              ],
                             ),
                           ),
                         ),
@@ -1918,14 +1938,12 @@ class _CustomVideoProgressBarState extends State<CustomVideoProgressBar> {
   }
 }
 
-// 中央播放/暂停按钮组件 - 支持 hover 效果
+// 中央播放按钮：与手机端一致的半透明圆形磨砂样式，仅在暂停时显示
 class _CenterPlayButton extends StatefulWidget {
-  final bool isPlaying;
   final bool isFullscreen;
   final VoidCallback onTap;
 
   const _CenterPlayButton({
-    required this.isPlaying,
     required this.isFullscreen,
     required this.onTap,
   });
@@ -1939,8 +1957,7 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
 
   @override
   Widget build(BuildContext context) {
-    // 暂停时始终显示背景，播放时仅 hover 时显示背景
-    final showBackground = !widget.isPlaying || _isHovering;
+    final iconSize = widget.isFullscreen ? 64.0 : 48.0;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1948,45 +1965,31 @@ class _CenterPlayButtonState extends State<_CenterPlayButton> {
       onExit: (_) => setState(() => _isHovering = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // 背景圆形 - 使用 AnimatedOpacity 实现淡入淡出
-            AnimatedOpacity(
-              opacity: showBackground ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 200),
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0x99000000),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.22),
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: NexusTheme.primary.withValues(alpha: 0.35),
-                      blurRadius: 26,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: SizedBox(
-                  width: widget.isFullscreen ? 64 : 48,
-                  height: widget.isFullscreen ? 64 : 48,
-                ),
+        child: AnimatedScale(
+          scale: _isHovering ? 1.06 : 1.0,
+          duration: const Duration(milliseconds: 150),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0x99000000),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.22),
+                width: 1.5,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: NexusTheme.primary.withValues(alpha: 0.35),
+                  blurRadius: 26,
+                  spreadRadius: 2,
+                ),
+              ],
             ),
-            // 图标
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: _NexusIcon(
-                iconData: _PlayerIcon.pause(widget.isPlaying),
-                size: widget.isFullscreen ? 64 : 48,
-              ),
+            child: _NexusIcon(
+              iconData: _PlayerIcons.play,
+              size: iconSize,
             ),
-          ],
+          ),
         ),
       ),
     );
